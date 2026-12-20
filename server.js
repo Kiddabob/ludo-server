@@ -389,6 +389,12 @@ function removeClient(room, clientId, left) {
   scheduleAi(room);
 }
 
+function discoverable({ game }) {
+  return game.listed && game.phase === "lobby" &&
+    game.seats.some(s => s.clientId && s.sessionId === game.hostSessionId) &&
+    game.seats.some(s => s.type === "ai");
+}
+
 function joinRoom(code, socket, clientId, message) {
   const sessionId = String(message.sessionId || "");
   if (!/^[a-zA-Z0-9-]{8,64}$/.test(sessionId)) throw new Error("Invalid session");
@@ -399,6 +405,10 @@ function joinRoom(code, socket, clientId, message) {
   }
   if (!room) throw new Error("Room not found. Check the code with your host.");
   const { game } = room;
+  if (!game.seats.some(s => s.sessionId === sessionId)) {
+    if (game.phase !== "lobby") throw new Error("That match has already started.");
+    if (message.discovered && !discoverable(room)) throw new Error("Room no longer available. Try Find a room again.");
+  }
   const index = preferredSeatIndex(game, message, sessionId);
   const seat = game.seats[index];
   if (!seat) throw new Error("That room is full.");
@@ -442,7 +452,9 @@ function handleMessage(room, clientId, message) {
     }
   } else {
     if (!isHostClient(game, clientId)) return;
-    if (message.type === "settings" && game.phase === "lobby") {
+    if (message.type === "listing" && game.phase === "lobby") {
+      game.listed = message.listed === true;
+    } else if (message.type === "settings" && game.phase === "lobby") {
       game.settings.launchAssist = Boolean(message.launchAssist);
       addLog(game, game.settings.launchAssist ? "Launch assist rule enabled." : "Classic launch rule enabled.");
     } else if (message.type === "start" && game.phase !== "playing") {
@@ -471,6 +483,12 @@ function serveFile(request, response) {
     response.writeHead(400);
     response.end("Invalid request");
     return;
+  }
+  if (urlPath === "/api/find-room") {
+    const open = Array.from(rooms.values()).filter(discoverable);
+    const match = open[Math.floor(Math.random() * open.length)];
+    response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    return response.end(JSON.stringify({ code: match?.game.roomCode ?? null }));
   }
   if (urlPath.startsWith("/api/room/")) {
     const room = rooms.get(urlPath.split("/").pop().toUpperCase());

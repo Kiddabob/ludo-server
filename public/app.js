@@ -47,6 +47,9 @@ const diceValue = document.querySelector("#diceValue");
 const rollButton = document.querySelector("#rollDice");
 const startButton = document.querySelector("#startGame");
 const launchAssistRule = document.querySelector("#launchAssistRule");
+const listRoom = document.querySelector("#listRoom");
+const findRoom = document.querySelector("#findRoom");
+let discoveredCode = null;
 const resetButton = document.querySelector("#resetGame");
 const statusChip = document.querySelector("#connectionStatus");
 const setupScreen = document.querySelector("#setupScreen");
@@ -233,7 +236,7 @@ function connect(room, host = false) {
   socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}?room=${encodeURIComponent(currentRoom)}`);
   socket.addEventListener("open", () => {
     if (token !== connectionToken) return;
-    send({ type: "join", host, name: playerName, sessionId,
+    send({ type: "join", host, name: playerName, sessionId, discovered: !state && currentRoom === discoveredCode,
       seat: selectedSeatIndex(), color: selectedColour(), colourDie });
   });
 
@@ -412,6 +415,9 @@ function amHost() {
 
 function renderRuleSettings() {
   const canEdit = state.phase === "lobby" && amHost();
+  listRoom.checked = Boolean(state.listed);
+  listRoom.disabled = !canEdit;
+  listRoom.closest("label").hidden = state.phase !== "lobby";
   launchAssistRule.checked = Boolean(state.settings?.launchAssist);
   launchAssistRule.disabled = !canEdit;
   launchAssistRule.closest(".rule-toggle").classList.toggle("locked", !canEdit);
@@ -1402,7 +1408,32 @@ launchAssistRule.addEventListener("change", () => {
   send({ type: "settings", launchAssist: launchAssistRule.checked });
 });
 
+listRoom.onchange = () => send({ type: "listing", listed: listRoom.checked });
+findRoom.onclick = async () => {
+  if (socket) return;
+  const previous = setupRoomCodeInput.value;
+  findRoom.disabled = true;
+  findRoom.textContent = "Searching...";
+  try {
+    const response = await fetch("/api/find-room");
+    if (!response.ok) throw new Error();
+    const { code } = await response.json();
+    if (socket || setupRoomCodeInput.value !== previous) return;
+    if (!code) return showToast("No public rooms waiting. Try again or host one.");
+    clearTimeout(roomPreviewTimer);
+    setupRoomCodeInput.value = discoveredCode = code;
+    await loadRoomPreview();
+    if (!socket && discoveredCode === code) showToast("Room found. Choose a colour and press Join.");
+  } catch {
+    showToast("Could not search for rooms. Please try again.");
+  } finally {
+    findRoom.disabled = false;
+    findRoom.textContent = "Find a room";
+  }
+};
+
 setupRoomCodeInput.addEventListener("input", () => {
+  discoveredCode = null;
   roomPreviewState = null;
   renderColourPicker();
   clearTimeout(roomPreviewTimer);

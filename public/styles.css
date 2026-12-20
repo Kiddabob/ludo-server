@@ -1525,6 +1525,8 @@ input:focus {
   padding: 0;
 }
 
+#musicDialog :is(label, input, select) { min-width: 0; max-width: 100%; }
+#musicDialog input[type="file"] { padding: 8px; }
 .music-open.icon-button { font-size: 1.35rem; }
 .music-open.playing { background: var(--primary) !important; color: var(--primary-ink) !important; }
 #musicDialog[open] { display: grid; gap: 18px; }

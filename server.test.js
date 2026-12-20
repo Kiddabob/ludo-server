@@ -36,6 +36,22 @@ async function join(t, code, name, host = false, color = "#4285f4", colourDie = 
   return { socket, next, send, reply };
 }
 
+test("only listed waiting rooms appear and only existing players can return after start", async t => {
+  const find = async () => (await (await fetch(url + "/api/find-room")).json()).code;
+  const host = await join(t, "FIND", "A", true);
+  assert.equal(await find(), null);
+  for (const listed of [true, false, true]) {
+    host.send("listing", { listed });
+    await host.next();
+    assert.equal(await find(), listed ? "FIND" : null);
+  }
+  host.send("start");
+  await host.next();
+  assert.equal(await find(), null);
+  assert.match((await join(t, "FIND", "B")).reply.message, /already started/);
+  assert.equal((await join(t, "FIND", "A")).reply.state.phase, "playing");
+});
+
 test("host controls, reconnect, reset and handover", { timeout: 5000 }, async (t) => {
   const host = await join(t, "TABLE", "A", true, "#000000");
   const player = await join(t, "TABLE", "B");

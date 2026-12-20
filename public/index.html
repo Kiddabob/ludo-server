@@ -27,6 +27,7 @@
             Join code
             <input id="setupRoomCode" maxlength="8" placeholder="ABCD12" autocomplete="off">
           </label>
+          <button id="findRoom" type="button" class="tonal">Find a room</button>
           <section class="colour-picker" aria-label="Choose player colour">
             <div class="setup-row">
               <div>
@@ -100,6 +101,10 @@
                 <small>After 5 failed launch rolls, the 6th attempt places one token on the board.</small>
               </span>
             </label>
+            <label class="rule-toggle">
+              <input id="listRoom" type="checkbox">
+              <span><strong>List room publicly</strong><small>Anyone can find and join before play starts.</small></span>
+            </label>
             <div id="seats" class="seats"></div>
             <div class="room-card">
               <span>Room code</span>
@@ -150,6 +155,15 @@
             <option value="bossa">Bossa Antigua</option>
             <option value="dream">Dream Culture</option>
             <option value="aces">Aces High</option>
+          </select>
+        </label>
+        <label>My music (this device only)
+          <input type="file" id="localSongs" accept="audio/*" multiple>
+        </label>
+        <label id="repeatRow" hidden>Repeat
+          <select id="repeatMode">
+            <option value="all">My playlist</option>
+            <option value="one">Current song</option>
           </select>
         </label>
         <label>Music volume

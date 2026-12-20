@@ -1,6 +1,11 @@
 const panel = document.querySelector("#musicDialog");
 const buttons = document.querySelectorAll(".music-open");
 const track = document.querySelector("#track");
+const files = document.querySelector("#localSongs");
+const repeat = document.querySelector("#repeatMode");
+const library = document.createElement("optgroup");
+library.label = "My playlist";
+const songs = [];
 const volume = document.querySelector("#musicVolume");
 const play = document.querySelector("#musicPlay");
 const error = document.querySelector("#musicError");
@@ -17,7 +22,7 @@ volume.value = localStorage.getItem("musicVolume") ?? "65";
 
 function mix() {
   // Match the recordings to the original loop.
-  const level = (volume.valueAsNumber / 100) ** 2 * [1, 0.71, 0.64, 0.84, 0.51, 0.245][track.selectedIndex];
+  const level = (volume.valueAsNumber / 100) ** 2 * ([1, 0.71, 0.64, 0.84, 0.51, 0.245][track.selectedIndex] ?? 0.5);
   if (gain) gain.gain.setTargetAtTime(level, context.currentTime, 0.03);
   else music.volume = level;
 }
@@ -68,13 +73,40 @@ volume.oninput = () => {
   localStorage.setItem("musicVolume", volume.value);
   mix();
 };
+function setRepeat() {
+  const playlist = songs.includes(track.value) && songs.length > 1;
+  document.querySelector("#repeatRow").hidden = !playlist;
+  music.loop = !playlist || repeat.value === "one";
+}
+repeat.onchange = setRepeat;
 track.onchange = () => {
-  localStorage.setItem("musicTrack", track.value);
-  music.src = "/" + track.value + ".mp3";
+  const local = songs.includes(track.value);
+  if (!local) localStorage.setItem("musicTrack", track.value);
+  setRepeat();
+  music.src = local ? track.value : "/" + track.value + ".mp3";
   update();
 };
+files.onchange = () => {
+  if (!files.files.length) return;
+  const previous = songs.splice(0);
+  library.replaceChildren();
+  for (const file of files.files) {
+    const url = URL.createObjectURL(file);
+    songs.push(url);
+    library.append(new Option(file.name, url));
+  }
+  track.append(library);
+  track.value = songs[0];
+  track.onchange();
+  previous.forEach(url => URL.revokeObjectURL(url));
+};
 music.addEventListener("ended", () => {
-  if (!enabled || document.hidden || !music.ended) return;
+  if (!enabled || !music.ended) return;
+  if (!music.loop) {
+    track.value = songs[(songs.indexOf(track.value) + 1) % songs.length];
+    track.onchange();
+    return;
+  }
   music.currentTime = 0;
   update();
 });
