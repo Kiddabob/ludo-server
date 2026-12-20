@@ -1756,13 +1756,24 @@ input:focus {
   .landing-preview::before { animation: none; }
 }
 
+@media (min-width: 1081px) {
+  .log-panel {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(var(--play-size) + 118px);
+  }
+
+  .log { overflow-y: auto; }
+}
+
 @media (min-width: 1600px) and (min-height: 1100px) {
   :root { font-size: clamp(100%, 1.35svh, 180%); }
   .panel, .seat { padding: 1rem; }
   .seats { gap: 1rem; }
   .icon-button { width: 3rem; height: 3rem; }
   .dice-button { width: 4rem; height: 4rem; }
-  .app-shell { --play-size: calc(100svh - 130px - 7rem); }
+  /* Allow for the header icons and the die's 80px minimum at intermediate sizes. */
+  .app-shell { --play-size: calc(100svh - 130px - 3rem - max(80px, 4rem)); }
 }
 
 @media (max-width: 1080px) {
