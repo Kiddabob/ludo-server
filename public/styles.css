@@ -1646,6 +1646,27 @@ input:focus {
 #musicError:empty { display: none; }
 .credits { color: var(--muted); font-size: .85rem; line-height: 1.55; }
 .credits a { color: var(--primary); }
+.ncs-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  gap: 0 8px;
+  font-size: .88rem;
+}
+.ncs-links strong {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.ncs-links strong::before, .ncs-links strong::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid currentColor;
+  opacity: .4;
+}
+.ncs-links a { color: var(--primary); padding: 13px 0; }
 #musicDialog,
 #diceDialog {
   width: min(420px, 94vw);

@@ -183,13 +183,18 @@
         <h2 id="musicTitle">Music</h2>
         <label>Track
           <select id="track">
-            <option value="one-more-six">One More Six</option>
-            <option value="carefree">Carefree</option>
-            <option value="forecast">Local Forecast - Elevator</option>
-            <option value="bossa">Bossa Antigua</option>
-            <option value="dream">Dream Culture</option>
-            <option value="aces">Aces High</option>
-            <option value="one-more-six-orchestra">One More Six (Orchestral)</option>
+            <optgroup label="Ludo Originals">
+              <option value="one-more-six" data-gain="1">One More Six</option>
+              <option value="one-more-six-orchestra" data-gain="0.537">One More Six (Orchestral)</option>
+              <option value="afterimage" data-gain="0.275">Afterimage</option>
+            </optgroup>
+            <optgroup label="Kevin MacLeod">
+              <option value="carefree" data-gain="0.71">Carefree</option>
+              <option value="forecast" data-gain="0.64">Local Forecast - Elevator</option>
+              <option value="bossa" data-gain="0.84">Bossa Antigua</option>
+              <option value="dream" data-gain="0.51">Dream Culture</option>
+              <option value="aces" data-gain="0.245">Aces High</option>
+            </optgroup>
           </select>
         </label>
         <label>My music (this device only)
@@ -209,7 +214,12 @@
           <button class="tonal" type="button" id="musicDone">Done</button>
         </div>
         <p id="musicError" role="status"></p>
-        <p class="credits">One More Six was composed for Ludo.
+        <nav class="ncs-links" aria-label="External NCS playlists">
+          <strong>NCS</strong>
+          <a href="https://ncs.io/playlist/ncs-top-100" target="_blank" rel="noopener">Top 100 on NCS &#8599;</a>
+          <a href="https://ncs.io/playlist/best-of-ncs-the-top-500-biggest-songs" target="_blank" rel="noopener">Top 500 on NCS &#8599;</a>
+        </nav>
+        <p class="credits">One More Six and Afterimage were composed for Ludo.
           <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037" target="_blank" rel="noopener">Carefree</a>,
           <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300012" target="_blank" rel="noopener">Local Forecast - Elevator</a>,
           <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069" target="_blank" rel="noopener">Bossa Antigua</a>,
