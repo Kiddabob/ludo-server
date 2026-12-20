@@ -43,6 +43,23 @@ async function checkStorage() {
   }
 }
 
+async function getSupportPrice() {
+  const price = await stripe.prices.retrieve(STRIPE_PRICE_ID);
+  if (!price.livemode || !price.custom_unit_amount || !price.active ||
+      price.currency !== "gbp" || price.type !== "one_time") throw new Error("Invalid supporter price");
+  return price;
+}
+
+async function checkStripePrice() {
+  if (!stripe || !STRIPE_PRICE_ID) return;
+  try {
+    await getSupportPrice();
+    console.log("Ludo Stripe: live GBP custom price verified");
+  } catch {
+    console.error("Ludo Stripe: live price check failed");
+  }
+}
+
 async function fulfill(session, price, save = bridge) {
   if (session.metadata?.product !== "ludo-dice" || session.mode !== "payment" ||
       session.payment_status !== "paid" || !(session.amount_total > 0) ||
@@ -82,8 +99,7 @@ async function support(request, response, path, user, origin) {
     }
     if (!enabled || !user || request.headers.origin !== origin) return done(403);
     if (user.owner || await unlocked(user.sub)) return done(409);
-    const price = await stripe.prices.retrieve(STRIPE_PRICE_ID);
-    if (!price.custom_unit_amount || !price.active || price.currency !== "gbp" || price.type !== "one_time") return done(503);
+    const price = await getSupportPrice();
     const session = await stripe.checkout.sessions.create({
       mode: "payment", client_reference_id: accountHash(user.sub), metadata: { product: "ludo-dice" },
       line_items: [{ price: price.id, quantity: 1 }],
@@ -92,4 +108,4 @@ async function support(request, response, path, user, origin) {
     done(200, { url: session.url });
   } catch { done(503); }
 }
-module.exports = { enabled, unlocked, fulfill, support, checkStorage };
+module.exports = { enabled, unlocked, fulfill, support, checkStorage, checkStripePrice };
