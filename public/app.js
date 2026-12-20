@@ -77,6 +77,9 @@ const turnHint = document.querySelector("#turnHint");
 const toast = document.querySelector("#toast");
 const celebration = document.querySelector("#celebration");
 const diceRollCanvas = document.querySelector("#diceRollCanvas");
+let renderer;
+const diceReady = import("./die.js").then(module => { renderer = module; }).catch(() => {});
+let colourDie = localStorage.getItem("colourDie") === "true";
 
 const outerTrack = [
   [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5], [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6], [0, 7],
@@ -231,7 +234,7 @@ function connect(room, host = false) {
   socket.addEventListener("open", () => {
     if (token !== connectionToken) return;
     send({ type: "join", host, name: playerName, sessionId,
-      seat: selectedSeatIndex(), color: selectedColour() });
+      seat: selectedSeatIndex(), color: selectedColour(), colourDie });
   });
 
   let joined = false;
@@ -329,7 +332,7 @@ function receiveState(next) {
   diceValue.dataset.value = 0;
   diceValue.textContent = "Rolling";
   turnHint.textContent = `${seatLabel(roll.playerId)} is rolling...`;
-  animateRenderedDie(roll.value, () => {
+  animateRenderedDie(roll.value, roll.color, () => {
     const result = pendingRoll;
     pendingRoll = null;
     applyState(result);
@@ -735,7 +738,7 @@ function stopDie() {
   diceRollCanvas.classList.remove("show", "landed");
 }
 
-function animateRenderedDie(value, onReveal) {
+function animateRenderedDie(value, color, onReveal) {
   const context = diceRollCanvas.getContext("2d");
   if (!context) return onReveal();
   const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -764,6 +767,8 @@ function animateRenderedDie(value, onReveal) {
   const sideDrift = (Math.random() > 0.5 ? 1 : -1) * Math.min(150, width * (0.08 + Math.random() * 0.06));
   const startedAt = performance.now();
   const bounceMarks = new Set();
+  const samples = renderer?.tumble(value);
+  let lastSample = -1;
 
 
   cancelAnimationFrame(animateRenderedDie.frame);
@@ -787,14 +792,22 @@ function animateRenderedDie(value, onReveal) {
       z: rotation.z * settle + spin * 0.32 * (1 - settle)
     };
 
-    [0.22, 0.43, 0.62, 0.79].forEach((mark) => {
+    const sampleIndex = samples && Math.floor(progress * (samples.length - 1));
+    const sample = samples?.[sampleIndex];
+    if (sample) {
+      while (lastSample < sampleIndex) {
+        const hit = samples[++lastSample].impact;
+        if (hit > 3) playSound(hit > 9 ? "bounce" : "land");
+      }
+      position.y = clamp(base.y - sample.height * 32, margin, height - margin);
+    } else [0.22, 0.43, 0.62, 0.79].forEach((mark) => {
       if (progress >= mark && !bounceMarks.has(mark)) {
         bounceMarks.add(mark);
         playSound(mark > 0.7 ? "land" : "bounce");
       }
     });
     context.clearRect(0, 0, width, height);
-    drawDie(context, position.x, position.y, 35 + Math.sin(progress * Math.PI) * 7, angles);
+    paintDie(context, position.x, position.y, 41 + Math.sin(progress * Math.PI) * 5, sample?.rotation || angles, color, sample?.height, angles);
 
     if (progress < 1) {
       animateRenderedDie.frame = requestAnimationFrame(frame);
@@ -872,7 +885,20 @@ const dieFaces = [
   { value: 4, normal: [0, -1, 0], center: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] }
 ];
 
-function drawDie(context, x, y, size, angles) {
+function paintDie(context, x, y, size, rotation, color, height, fallback = rotation) {
+  const ink = contrastTextFor(color);
+  if (renderer) {
+    try {
+      renderer.draw(context, x, y, size, rotation, color, ink, height);
+      return;
+    } catch {
+      renderer = null;
+    }
+  }
+  drawDie(context, x, y, size * 0.8, fallback, color, ink);
+}
+
+function drawDie(context, x, y, size, angles, color, ink) {
   const light = normalize3d([-0.35, -0.55, 1]);
   const faces = dieFaces.map((face) => {
     const points = [
@@ -903,14 +929,13 @@ function drawDie(context, x, y, size, angles) {
     if (face.normal[2] < -0.15) return;
     const polygon = face.points.map((point) => project3d(point, x, y, size));
     roundedPolygonPath(context, polygon, size * 0.15);
-    const tone = Math.round(238 * face.shade);
-    context.fillStyle = `rgb(${tone + 14}, ${tone + 16}, ${tone + 18})`;
+    context.fillStyle = mixHex(color, "#000000", 1 - face.shade);
     context.strokeStyle = `rgba(33, 48, 70, ${0.22 + (1 - face.shade) * 0.22})`;
     context.lineWidth = 3;
     context.lineJoin = "round";
     context.fill();
     context.stroke();
-    drawProjectedPips(context, face, x, y, size);
+    drawProjectedPips(context, face, x, y, size, ink);
   });
   context.restore();
 }
@@ -945,7 +970,7 @@ function drawBlobShadow(context, x, y, size) {
   context.fill();
 }
 
-function drawProjectedPips(context, face, x, y, size) {
+function drawProjectedPips(context, face, x, y, size, ink) {
   const positions = pipPositions(face.value);
   positions.forEach(([px, py]) => {
     const local = add3d(face.center, add3d(scale3d(face.u, px * 0.48), scale3d(face.v, py * 0.48)));
@@ -953,7 +978,7 @@ function drawProjectedPips(context, face, x, y, size) {
     const radius = Math.max(3.5, size * 0.095 * Math.max(0.45, rotated.perspective));
     context.beginPath();
     context.arc(rotated.x, rotated.y, radius, 0, Math.PI * 2);
-    context.fillStyle = "rgba(11, 31, 58, 0.9)";
+    context.fillStyle = ink;
     context.fill();
   });
 }
@@ -1267,6 +1292,87 @@ function escapeHtml(value) {
     "'": "&#039;"
   })[char]);
 }
+
+const workshop = document.querySelector("#workshop");
+const dialog = document.querySelector("#diceDialog");
+const sampleCanvas = document.querySelector("#sample");
+const whiteButton = document.querySelector("#whiteDie");
+const colourButton = document.querySelector("#colourDie");
+const testButton = document.querySelector("#testDie");
+let draft, previewFrame, pose;
+
+function updateWorkshop() {
+  workshop.textContent = "Dice Workshop · " + (colourDie ? "Player Colour" : "Classic White");
+}
+
+function preview(rotation = pose, height = 0) {
+  whiteButton.setAttribute("aria-pressed", !draft);
+  colourButton.setAttribute("aria-pressed", draft);
+  const ctx = sampleCanvas.getContext("2d");
+  ctx.clearRect(0, 0, 600, 400);
+  paintDie(ctx, 300, 196 - height * 12, 103, rotation, draft ? selectedColour() : "#ffffff", height, pose);
+}
+
+function chooseDie(useColour) {
+  cancelAnimationFrame(previewFrame);
+  draft = useColour;
+  pose = { x: 0.47, y: -0.6, z: -0.1 };
+  testButton.disabled = false;
+  testButton.textContent = "Test roll";
+  preview();
+}
+updateWorkshop();
+workshop.onclick = () => {
+  dialog.showModal();
+  chooseDie(colourDie);
+  diceReady.then(() => { if (dialog.open && !testButton.disabled) preview(); });
+};
+whiteButton.onclick = () => chooseDie(false);
+colourButton.onclick = () => chooseDie(true);
+dialog.onclose = () => cancelAnimationFrame(previewFrame);
+document.querySelector("#saveDie").onclick = () => {
+  colourDie = draft;
+  localStorage.setItem("colourDie", colourDie);
+  updateWorkshop();
+  dialog.close();
+};
+sampleCanvas.onpointerdown = event => sampleCanvas.setPointerCapture(event.pointerId);
+sampleCanvas.onpointermove = event => {
+  if (!sampleCanvas.hasPointerCapture(event.pointerId) || testButton.disabled) return;
+  pose.x += event.movementY * 0.015;
+  pose.y += event.movementX * 0.015;
+  preview();
+};
+sampleCanvas.onkeydown = event => {
+  if (!event.key.startsWith("Arrow") || testButton.disabled) return;
+  event.preventDefault();
+  pose.x += (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0) * 0.3;
+  pose.y += (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0) * 0.3;
+  preview();
+};
+testButton.onclick = () => {
+  const value = Math.floor(Math.random() * 6) + 1;
+  const frames = renderer?.tumble(value);
+  const start = performance.now();
+  testButton.disabled = true;
+  testButton.textContent = "Rolling...";
+  function frame(now) {
+    const t = reducedMotion.matches ? 1 : clamp((now - start) / 1500, 0, 1);
+    const step = frames?.[Math.floor(t * (frames.length - 1))];
+    pose = settledRotationFor(value);
+    pose.x += (1 - t) ** 2 * 12;
+    pose.y += (1 - t) ** 2 * 9;
+    preview(step?.rotation, step?.height);
+    if (t < 1) previewFrame = requestAnimationFrame(frame);
+    else {
+      if (step && renderer) pose = renderer.currentPose();
+      testButton.disabled = false;
+      testButton.textContent = "Rolled " + value + " · Retry";
+      playSound("land");
+    }
+  }
+  frame(start);
+};
 
 setupForm.addEventListener("submit", (event) => {
   event.preventDefault();

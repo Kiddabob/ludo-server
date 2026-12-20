@@ -299,7 +299,7 @@ input:focus {
 }
 
 #copyInvite { --symbol: "\2197"; }
-#soundToggle { --symbol: "\266B"; }
+#soundToggle { --symbol: "\25C1"; }
 #soundToggle[title$="off"] { --symbol: "\00D7"; }
 #motionToggle { --symbol: "\25B6"; }
 #motionToggle[title$="on"] { --symbol: "\2161"; }
@@ -1487,6 +1487,57 @@ input:focus {
   padding: 0;
 }
 
+.music-open.icon-button { font-size: 1.35rem; }
+.music-open.playing { background: var(--primary) !important; color: var(--primary-ink) !important; }
+#musicDialog[open] { display: grid; gap: 18px; }
+#musicDialog select, #musicVolume { width: 100%; accent-color: var(--primary); }
+#musicDialog select {
+  padding: 12px;
+  font-family: inherit;
+  font-size: 1rem;
+  background: var(--surface-strong);
+  color: var(--ink);
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+}
+#musicVolume { padding: 0; min-height: 28px; }
+#musicError:empty { display: none; }
+.credits { color: var(--muted); font-size: .85rem; line-height: 1.55; }
+.credits a { color: var(--primary); }
+#musicDialog,
+#diceDialog {
+  width: min(420px, 94vw);
+  padding: 22px;
+  border: 1px solid var(--outline);
+  border-radius: 28px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-strong);
+}
+#musicDialog::backdrop, #diceDialog::backdrop { background: rgb(10 20 38 / 55%); }
+#diceDialog h2 { font-size: 1.4rem; }
+#diceDialog .setup-actions { margin-top: 16px; }
+#sample {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  border-radius: 22px;
+  background: var(--surface-strong);
+  touch-action: none;
+  cursor: grab;
+}
+#sample:active { cursor: grabbing; }
+#diceDialog [aria-pressed] {
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--surface-strong);
+  min-height: 48px;
+  font-weight: 700;
+}
+#diceDialog [aria-pressed=true] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+  color: var(--primary);
+}
 .setup-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

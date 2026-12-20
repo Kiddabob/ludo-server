@@ -12,6 +12,7 @@ const AI_TURN_DELAY_MS = 1100;
 const ROLL_DELAY_MS = 2100;
 
 const MIME_TYPES = {
+  ".mp3": "audio/mpeg",
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -225,6 +226,7 @@ function rollDice(game, clientId = null) {
   game.dice = 1 + Math.floor(Math.random() * 6);
   game.rollId += 1;
   game.lastRoll = {
+    color: seat.colourDie ? seat.color : "#ffffff",
     id: game.rollId,
     playerId: seat.playerId,
     value: game.dice
@@ -360,6 +362,7 @@ function releaseSeat(room, seat) {
   addLog(game, `${seat.label} left the room.`);
   seat.label = players.find((player) => player.id === seat.playerId).name;
   seat.type = "ai";
+  seat.colourDie = false;
   seat.sessionId = null;
   seat.disconnected = false;
   refreshAiSeatColors(game);
@@ -416,6 +419,7 @@ function joinRoom(code, socket, clientId, message) {
     addLog(game, `${seat.label} joined the room.`);
   }
   game.hostSessionId ||= sessionId;
+  seat.colourDie = message.colourDie === true;
   seat.clientId = clientId;
   seat.disconnected = false;
   room.clients.set(clientId, socket);
@@ -453,6 +457,12 @@ function handleMessage(room, clientId, message) {
   scheduleAi(room, message.type === "roll");
 }
 
+const diceModules = new Map([
+  ["/three.module.min.js", "three/build/three.module.min.js"],
+  ["/three.core.min.js", "three/build/three.core.min.js"],
+  ["/cannon-es.js", "cannon-es/dist/cannon-es.js"]
+]);
+
 function serveFile(request, response) {
   let urlPath;
   try {
@@ -474,9 +484,10 @@ function serveFile(request, response) {
   }
 
   const safePath = urlPath === "/" ? "/index.html" : urlPath;
-  const filePath = path.normalize(path.join(PUBLIC_DIR, safePath));
+  const modulePath = diceModules.get(urlPath);
+  const filePath = modulePath ? path.join(__dirname, "node_modules", modulePath) : path.normalize(path.join(PUBLIC_DIR, safePath));
 
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (!modulePath && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
     response.writeHead(403);
     response.end("Forbidden");
     return;

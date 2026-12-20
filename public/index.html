@@ -55,6 +55,8 @@
               </label>
             </div>
           </section>
+          <button id="workshop" type="button" class="text-button">Dice Workshop</button>
+          <button type="button" class="tonal music-open" aria-haspopup="dialog">Music</button>
           <div class="setup-actions">
             <button id="hostRoom" class="primary" type="button">Host</button>
             <button id="joinRoom" class="tonal" type="submit">Join</button>
@@ -73,6 +75,7 @@
               <span>Playing as</span>
               <strong id="playerNameDisplay">Player</strong>
             </div>
+            <button type="button" class="icon-button music-open" title="Music" aria-label="Music" aria-haspopup="dialog">&#9835;</button>
             <button id="copyInvite" class="icon-button" type="button" title="Copy invite link" aria-label="Copy invite link"><span class="material-symbols-rounded" aria-hidden="true">ios_share</span></button>
             <button id="soundToggle" class="icon-button" type="button" title="Toggle sound effects" aria-label="Toggle sound effects"><span id="soundIcon" class="material-symbols-rounded" aria-hidden="true">volume_up</span></button>
             <button id="motionToggle" class="icon-button" type="button" title="Toggle moving background" aria-label="Toggle moving background"><span id="motionIcon" class="material-symbols-rounded" aria-hidden="true">animation</span></button>
@@ -137,11 +140,48 @@
         </section>
       </section>
 
+      <dialog id="musicDialog" aria-labelledby="musicTitle">
+        <h2 id="musicTitle">Music</h2>
+        <label>Track
+          <select id="track">
+            <option value="one-more-six">One More Six</option>
+            <option value="carefree">Carefree</option>
+            <option value="forecast">Local Forecast - Elevator</option>
+          </select>
+        </label>
+        <label>Music volume
+          <input type="range" id="musicVolume" min="0" max="100" value="65">
+        </label>
+        <div class="setup-actions">
+          <button class="primary" type="button" id="musicPlay">Play</button>
+          <button class="tonal" type="button" id="musicDone">Done</button>
+        </div>
+        <p id="musicError" role="status"></p>
+        <p class="credits">One More Six was composed for Ludo.
+          <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037" target="_blank" rel="noopener">Carefree</a> and
+          <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300012" target="_blank" rel="noopener">Local Forecast - Elevator</a>
+          by Kevin MacLeod (incompetech.com), used unmodified under
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+        </p>
+      </dialog>
+      <dialog id="diceDialog" aria-labelledby="diceTitle">
+        <h2 id="diceTitle">Dice Workshop</h2>
+        <canvas id="sample" width="600" height="400" tabindex="0" aria-label="Rotate die with arrow keys or drag"></canvas>
+        <div class="setup-actions">
+          <button type="button" id="whiteDie">Classic White</button>
+          <button type="button" id="colourDie">Player Colour</button>
+        </div>
+        <div class="setup-actions">
+          <button type="button" class="tonal" id="testDie">Test roll</button>
+          <button type="button" class="primary" id="saveDie">Done</button>
+        </div>
+      </dialog>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
       <div id="celebration" class="celebration" aria-hidden="true"></div>
       <canvas id="diceRollCanvas" class="dice-roll-canvas" aria-hidden="true"></canvas>
     </main>
 
     <script src="/app.js"></script>
+    <script type="module" src="/music.js"></script>
   </body>
 </html>

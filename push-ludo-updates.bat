@@ -2,7 +2,7 @@
 setlocal
 
 set "REPO_DIR=G:\K Website\Ludo"
-set "DEFAULT_COMMIT_MSG=Fix room controls, reconnects, dice timing and mobile board layout"
+set "DEFAULT_COMMIT_MSG=Add Dice Workshop, 3D rolls and optional music with three tracks"
 
 title Push Ludo Updates
 echo.

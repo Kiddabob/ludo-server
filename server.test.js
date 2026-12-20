@@ -12,13 +12,13 @@ before(async () => {
 });
 after(() => server.close());
 
-async function join(t, code, name, host = false, color = "#4285f4") {
+async function join(t, code, name, host = false, color = "#4285f4", colourDie = false) {
   const socket = new WebSocket(url.replace("http:", "ws:") + "/?room=" + code);
   t.after(() => socket.close(4000));
   const next = async () => JSON.parse((await once(socket, "message"))[0]);
   await next();
   const send = (type, data) => socket.send(JSON.stringify({ type, ...data }));
-  send("join", { name, host, sessionId: "session-" + name, color });
+  send("join", { name, host, sessionId: "session-" + name, color, colourDie });
   const reply = await next();
   return { socket, next, send, reply };
 }
@@ -61,6 +61,19 @@ test("host controls, reconnect, reset and handover", { timeout: 5000 }, async (t
 test("a preview or join cannot create an unknown room", async (t) => {
   assert.equal((await fetch(url + "/api/room/MISSING")).status, 404);
   assert.match((await join(t, "MISSING", "B")).reply.message, /not found/);
+});
+
+test("other players see the roller's chosen finish", { timeout: 5000 }, async (t) => {
+  for (const colourDie of [false, true]) {
+    const code = colourDie ? "COLOUR" : "CLASSIC";
+    const host = await join(t, code, "A", true, "#000000", colourDie);
+    const guest = await join(t, code, "B");
+    host.send("start");
+    await guest.next();
+    host.send("roll");
+    const { lastRoll } = (await guest.next()).state;
+    assert.equal(lastRoll.color, colourDie ? "#000000" : "#ffffff");
+  }
 });
 
 test("an AI roll has time to land before the next action", { timeout: 5500 }, async (t) => {
