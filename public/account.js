@@ -39,7 +39,7 @@ async function refresh(method = "GET", credential) {
     setSupporter(supporter);
     login.hidden = Boolean(name);
     logout.hidden = !name;
-    label.textContent = name ? "Signed in as " + name : "";
+    label.textContent = name ? "Signed in as " + name + (supporter ? " · All dice unlocked" : "") : "";
     panel.hidden = false;
     if (name) return;
     if (!window.google?.accounts?.id) {

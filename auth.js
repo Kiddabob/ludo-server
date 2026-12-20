@@ -8,6 +8,12 @@ const client = new OAuth2Client(audience);
 const sessions = new Map();
 const cookie = "__Host-ludo";
 const lifetime = 86400;
+const ownerDigest = "c767b422630f99c6a383732448956be447146f8da04fb573161631e1cf061ad6";
+
+function ownsDice({ email, email_verified }) {
+  if (email_verified !== true || typeof email !== "string") return false;
+  return crypto.createHash("sha256").update(email.toLowerCase()).digest("hex") === ownerDigest;
+}
 
 function sessionKey(request) {
   return request.headers.cookie?.match(/(?:^|;\s*)__Host-ludo=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -36,7 +42,7 @@ async function auth(request, response) {
   async function profile() {
     if (session) {
       try {
-        session.supporter = await unlocked(session.sub);
+        session.supporter = session.owner || await unlocked(session.sub);
         session.storageReady = true;
       } catch { session.storageReady = false; }
     }
@@ -60,12 +66,13 @@ async function auth(request, response) {
     const { credential } = JSON.parse(body);
     if (typeof credential !== "string" || !credential) return reply(400);
     const ticket = await client.verifyIdToken({ idToken: credential, audience });
-    const { sub, given_name } = ticket.getPayload();
+    const claims = ticket.getPayload();
+    const { sub, given_name } = claims;
     if (!sub) return reply(401);
     const key = crypto.randomBytes(32).toString("hex");
     const name = given_name || "Google player";
     sessions.delete(sessionKey(request));
-    session = { sub, name, expires: Date.now() + lifetime * 1000 };
+    session = { sub, name, owner: ownsDice(claims), expires: Date.now() + lifetime * 1000 };
     sessions.set(key, session);
     response.setHeader("Set-Cookie", cookie + "=" + key + attrs + lifetime);
     return profile();

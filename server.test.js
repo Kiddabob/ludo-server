@@ -43,6 +43,7 @@ test("Google login checks origin, keeps identity private and signs out", async t
   });
   const response = await fetch(endpoint, login);
   assert.equal(response.status, 200);
+  assert.equal((await response.json()).supporter, false);
   const cookie = response.headers.get("set-cookie").split(";")[0];
   const session = { headers: { cookie, origin } };
   assert.equal((await (await fetch(endpoint, session)).json()).name, "PrivateName");

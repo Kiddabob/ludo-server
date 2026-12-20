@@ -48,7 +48,7 @@ async function support(request, response, path, user, origin) {
       return done(200);
     }
     if (!user || request.headers.origin !== origin) return done(403);
-    if (await unlocked(user.sub)) return done(409);
+    if (user.owner || await unlocked(user.sub)) return done(409);
     const price = await stripe.prices.retrieve(STRIPE_PRICE_ID);
     if (!price.custom_unit_amount || !price.active || price.type !== "one_time") return done(503);
     const session = await stripe.checkout.sessions.create({
