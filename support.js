@@ -71,6 +71,15 @@ async function fulfill(session, price, save = async data => (await bridge(data))
   return true;
 }
 
+function checkoutOptions(sub, priceId, origin) {
+  return {
+    allowed_payment_method_types: ["card"],
+    mode: "payment", client_reference_id: accountHash(sub), metadata: { product: "ludo-dice" },
+    line_items: [{ price: priceId, quantity: 1 }],
+    success_url: origin + "/?support=received", cancel_url: origin + "/"
+  };
+}
+
 async function support(request, response, path, user, origin) {
   const done = (status, data = {}) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -100,13 +109,8 @@ async function support(request, response, path, user, origin) {
     if (!enabled || !user || request.headers.origin !== origin) return done(403);
     if (user.owner || (await membership(user.sub)).unlocked) return done(409);
     const price = await getSupportPrice();
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ["card"],
-      mode: "payment", client_reference_id: accountHash(user.sub), metadata: { product: "ludo-dice" },
-      line_items: [{ price: price.id, quantity: 1 }],
-      success_url: origin + "/?support=received", cancel_url: origin + "/"
-    });
+    const session = await stripe.checkout.sessions.create(checkoutOptions(user.sub, price.id, origin));
     done(200, { url: session.url });
   } catch { done(503); }
 }
-module.exports = { enabled, membership, fulfill, support, checkStorage, checkStripePrice };
+module.exports = { enabled, membership, fulfill, support, checkStorage, checkStripePrice, checkoutOptions };

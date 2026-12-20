@@ -12,6 +12,16 @@ before(async () => {
 });
 after(() => server.close());
 
+test("Ludo Checkout uses the current Stripe card filter and a private account reference", () => {
+  const { checkoutOptions } = require("./support");
+  const options = checkoutOptions("sample-user", "price_test", "https://example.com");
+  assert.deepEqual(options.allowed_payment_method_types, ["card"]);
+  assert.equal("payment_method_types" in options, false);
+  assert.match(options.client_reference_id, /^[a-f0-9]{64}$/);
+  assert.equal(options.metadata.product, "ludo-dice");
+  assert.deepEqual(options.line_items, [{ price: "price_test", quantity: 1 }]);
+});
+
 test("supporter access requires a paid Ludo Checkout session for the configured price", async () => {
   const { fulfill } = require("./support");
   const session = { metadata: { product: "ludo-dice" }, id: "cs_test", mode: "payment",
