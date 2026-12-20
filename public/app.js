@@ -1299,7 +1299,7 @@ const finishes = document.querySelector("#finishes");
 function setSupporter(unlocked) {
   finishes.hidden = !unlocked;
   finish = unlocked ? localStorage.getItem("finish") : null;
-  if (!["gilt", "frost"].includes(finish)) finish = null;
+  if (![...finishes.children].some(button => button.id === finish)) finish = null;
   updateWorkshop();
 }
 for (const button of finishes.children) button.onclick = () => chooseDie(button.id);

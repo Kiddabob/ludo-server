@@ -1578,6 +1578,22 @@ input:focus {
 #musicDialog::backdrop, #diceDialog::backdrop { background: rgb(10 20 38 / 55%); }
 #diceDialog h2 { font-size: 1.4rem; }
 #diceDialog .setup-actions { margin-top: 16px; }
+#diceDialog #finishes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+#diceDialog #finishes button {
+  padding: 6px 2px;
+  font-size: 0.88rem;
+  min-height: 44px;
+}
+@media (max-width: 420px), (max-height: 700px) {
+  #diceDialog { padding: 12px; }
+  #diceDialog .setup-actions { margin-top: 8px; gap: 6px; }
+  #diceDialog button { padding-inline: 5px; }
+  #diceDialog #sample { max-height: 31svh; object-fit: contain; margin-top: 8px; }
+}
 #sample {
   display: block;
   width: 100%;

@@ -6,6 +6,7 @@ const faces = [2, 5, 3, 4, 1, 6];
 const geometry = new T.BoxGeometry(2, 2, 2, 64, 64, 64);
 const { position, uv } = geometry.attributes;
 const dots = [];
+const glow = [];
 const v = new T.Vector3(), core = new T.Vector3();
 for (let i = 0; i < position.count; i++) {
   const value = faces[Math.floor(i / (65 * 65))];
@@ -23,6 +24,7 @@ for (let i = 0; i < position.count; i++) {
   v.sub(core).setLength(0.24 - 0.065 * recess ** 2).add(core);
   position.setXYZ(i, v.x, v.y, v.z);
   dots.push(T.MathUtils.smoothstep(distance, 0.118, 0.15));
+  glow.push(Math.exp(-13 * Math.max(0, distance - 0.14)));
 }
 geometry.computeVertexNormals();
 const colors = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
@@ -33,6 +35,102 @@ const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(30, 1, 0.1, 20);
 camera.position.z = 7;
 const die = new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.27 }));
+const standard = die.material;
+geometry.setAttribute("surface", new T.Float32BufferAttribute(dots, 1));
+geometry.setAttribute("halo", new T.Float32BufferAttribute(glow, 1));
+const collections = ["obsidian", "galaxy", "crystal", "royal", "cyber", "rainbow", "molten"];
+const special = new T.ShaderMaterial({
+  transparent: true,
+  uniforms: { finish: { value: 0 }, seat: { value: new T.Color() }, time: { value: 0 } },
+  vertexShader: `
+    attribute float surface;
+    attribute float halo;
+    varying float glow;
+    varying vec3 p, n;
+    varying float body;
+    void main() {
+      p = position;
+      n = normalMatrix * normal;
+      body = surface;
+      glow = halo;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+    }`,
+  fragmentShader: `
+    varying vec3 p, n;
+    varying float body;
+    varying float glow;
+    uniform int finish;
+    uniform vec3 seat;
+    uniform float time;
+    float hash(vec3 q) {
+      q = fract(q * vec3(.1031,.11369,.13787));
+      q += dot(q,q.yzx+19.19);
+      return fract((q.x+q.y)*q.z);
+    }
+    float noise(vec3 q) {
+      vec3 i = floor(q), f = fract(q);
+      f = f*f*(3.-2.*f);
+      vec3 x=vec3(1,0,0), y=x.zxy, z=x.yzx;
+      return mix(mix(mix(hash(i),hash(i+x),f.x),mix(hash(i+y),hash(i+x+y),f.x),f.y),
+                 mix(mix(hash(i+z),hash(i+x+z),f.x),mix(hash(i+y+z),hash(i+x+y+z),f.x),f.y),f.z);
+    }
+    void main() {
+      vec3 normal = normalize(n);
+      vec3 a = abs(p);
+      float edge = max(min(a.x,a.y),min(max(a.x,a.y),a.z));
+      float rim = pow(1.-max(0.,normal.z),2.);
+      float light = .5+.5*max(0.,dot(normal,normalize(vec3(-.5,.7,.8))));
+      float shine = pow(max(0.,dot(normal,normalize(vec3(-.32,.38,1.)))),28.);
+      float cloud = noise(3.*p)+.32*noise(9.*p)+.1*noise(26.*p);
+      float grain = hash(floor(p*150.));
+      float border = smoothstep(.77,.81,edge);
+      vec3 gold = vec3(1.,.56,.085)*(.7+shine+.28*sin(9.*normal.x+4.*p.y));
+      vec3 c, pip = vec3(.98);
+      float alpha = 1.;
+      if (finish==0) {
+        float vein = abs(sin(5.*p.x+2.5*p.y+7.*cloud));
+        c = vec3(.009,.01,.016)+.055*cloud*seat+.09*pow(cloud,5.);
+        c = mix(c,gold, max(1.-smoothstep(.03,.13,vein),border*(1.-smoothstep(.83,.86,edge))));
+        pip = gold+.18;
+      } else if (finish==1) {
+        float mist = exp(-10.*abs(p.y-p.x*.5+cloud-.65));
+        c = vec3(.01,.006,.06)+vec3(.23,.04,.65)*cloud*cloud+seat*mist*.75;
+        vec3 cell = p*20.;
+        float seed = hash(floor(cell));
+        float star = 1.-smoothstep(.05,.29,length(fract(cell)-.5));
+        c += step(.87,seed)*star*(1.4+sin(time*4.+seed*200.));
+      } else if (finish==2) {
+        c = mix(vec3(.05,.33,.55),seat,.48)+.45*rim+.18*border;
+        c += .35*pow(abs(sin(4.*p.y+2.*p.x+normal.x)),16.);
+        alpha = mix(1.,.53+.32*border,body);
+        pip = vec3(.8,.95,1.)+.12*grain;
+      } else if (finish==3) {
+        c = vec3(.16,.014,.33)*(.6+.55*grain)+seat*.22*border+rim*.32;
+        c = mix(c,gold,step(.79,edge)*(1.-step(.86,edge)));
+        pip = gold+.19;
+      } else if (finish==4) {
+        vec3 neon = normalize(seat+vec3(.04,.12,.17));
+        c = vec3(.022,.032,.052)+.032*grain+neon*(.14*border+.48*step(.81,edge)*(1.-step(.84,edge)));
+        pip = neon*2.+.28;
+        c += neon*glow*.85;
+      } else if (finish==5) {
+        c = .52+.47*cos(3.4*p.x+2.8*p.y+3.*normal.y+time+vec3(0.,2.094,4.189));
+        c = mix(c,seat,.44*border);
+        pip = vec3(.007,.01,.03);
+      } else {
+        float lava = abs(cloud-.64);
+        c = vec3(.027,.018,.02)*(.3+grain)+seat*.15*border;
+        c += vec3(1.,.045,.001)*exp(-lava*18.)+vec3(1.,.48,.02)*exp(-lava*85.);
+        pip = vec3(1.,.88,.48);
+      }
+      c = c*light + (finish==3 ? .06 : .46)*shine + rim*.13;
+      // A narrow keyline keeps pips legible against highlights and transparent faces.
+      vec3 line = finish==5 ? vec3(1.) : vec3(.006,.009,.02);
+      c = mix(mix(pip,line,smoothstep(.18,.4,body)),c,smoothstep(.56,.96,body));
+      gl_FragColor = vec4(c,alpha);
+      #include <colorspace_fragment>
+    }`
+});
 scene.add(die, new T.HemisphereLight(0xffffff, 0x9bb3e6, 1.55));
 for (const [x, y, z, strength] of [[-3, 5, 4, 1.65], [4, 1, -2, 2.5]]) {
   const light = new T.DirectionalLight(0xffffff, strength);
@@ -49,7 +147,13 @@ export function currentPose() {
 export function draw(context, x, y, size, rotation, color, ink, height = 0, style) {
   if (renderer.getContext().isContextLost()) throw new Error("WebGL unavailable");
   const key = color + (style || "");
-  if (previous !== key) {
+  const index = collections.indexOf(style);
+  die.material = index < 0 ? standard : special;
+  if (index >= 0) {
+    special.uniforms.finish.value = index;
+    special.uniforms.seat.value.set(color);
+    special.uniforms.time.value = performance.now() / 1000;
+  } else if (previous !== key) {
     const base = new T.Color(color).lerp(new T.Color(0x344259), 0.04);
     const pip = new T.Color(ink);
     const shade = new T.Color();

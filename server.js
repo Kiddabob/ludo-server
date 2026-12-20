@@ -434,7 +434,7 @@ function joinRoom(code, socket, clientId, message, user) {
     addLog(game, `${seat.label} joined the room.`);
   }
   game.hostSessionId ||= sessionId;
-  seat.finish = user?.supporter && ["gilt", "frost"].includes(message.finish) ? message.finish : null;
+  seat.finish = user?.supporter && ["gilt", "frost", "obsidian", "galaxy", "crystal", "royal", "cyber", "rainbow", "molten"].includes(message.finish) ? message.finish : null;
   seat.colourDie = Boolean(seat.finish) || message.colourDie === true;
   seat.clientId = clientId;
   seat.disconnected = false;
