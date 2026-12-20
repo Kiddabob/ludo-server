@@ -40,6 +40,7 @@ const HOME_FINISH = 56;
 
 const board = document.querySelector("#board");
 let tokenLayer;
+let refreshPawns;
 const seatsEl = document.querySelector("#seats");
 const logEl = document.querySelector("#log");
 const turnLabel = document.querySelector("#turnLabel");
@@ -79,6 +80,49 @@ const lightRange = document.querySelector("#lightRange");
 const playerNameDisplay = document.querySelector("#playerNameDisplay");
 const copyInviteButton = document.querySelector("#copyInvite");
 const roomBadge = document.querySelector("#roomBadge");
+const mobileCode = document.querySelector("#mobileCode");
+const matchBar = document.querySelector("#matchBar");
+const roomMenu = document.querySelector("#roomMenu");
+const setupMenu = document.querySelector("#setupMenu");
+const setupOptions = document.querySelector("#setupOptions");
+const setupColourDot = document.querySelector("#setupColourDot");
+setupOptions.onclick = () => setupMenu.showModal();
+const compactMatch = matchMedia("(max-width: 1080px)");
+const activityPanel = gameShell.querySelector(".log-panel");
+const roomPanels = [gameShell.querySelector(".top-bar"), gameShell.querySelector(".lobby-panel")];
+
+// Move the actual controls, preserving their event listeners and the desktop order.
+const destinations = [
+  [gameShell, seatsEl, startButton],
+  [roomMenu, ...roomPanels, activityPanel],
+  [setupMenu, ...setupForm.querySelectorAll(".colour-picker, #workshop, .music-open")]
+].flatMap(([target, ...nodes]) => nodes.map(node => {
+  const slot = document.createComment(node.id || node.className);
+  node.before(slot);
+  return { node, slot, target };
+}));
+function layoutMatch() {
+  roomMenu.close();
+  setupMenu.close();
+  setupOptions.hidden = !compactMatch.matches;
+  matchBar.hidden = !compactMatch.matches;
+  for (const { node, slot, target } of destinations) {
+    if (target === roomMenu) node.hidden = false;
+    if (compactMatch.matches) target.append(node);
+    else slot.after(node);
+  }
+}
+function showRoomMenu(activity) {
+  for (const panel of roomPanels) panel.hidden = activity;
+  activityPanel.hidden = !activity;
+  document.querySelector("#roomMenuTitle").textContent = activity ? "Activity" : "Room";
+  roomMenu.showModal();
+  roomMenu.scrollTop = 0;
+}
+document.querySelector("#openRoomMenu").onclick = () => showRoomMenu(false);
+document.querySelector("#openActivity").onclick = () => showRoomMenu(true);
+compactMatch.addEventListener("change", layoutMatch);
+layoutMatch();
 const turnHint = document.querySelector("#turnHint");
 const toast = document.querySelector("#toast");
 const celebration = document.querySelector("#celebration");
@@ -299,6 +343,7 @@ function disconnect(returnToSetup = true) {
   if (returnToSetup) {
     setupScreen.classList.remove("hidden");
     gameShell.classList.add("hidden");
+    roomMenu.close();
     statusChip.textContent = "Offline";
     state = null;
     previousState = null;
@@ -360,6 +405,7 @@ function send(payload) {
 function render() {
   if (!state) return;
   roomBadge.textContent = state.roomCode;
+  mobileCode.textContent = state.roomCode;
   applyPlayerColourVariables();
   renderSeats();
   renderTokens();
@@ -546,9 +592,12 @@ function renderColourPicker() {
   const custom = selectedColour();
   const customConflict = useCustomColourInput.checked && colourTooClose(custom);
   colourHex.value = custom.toUpperCase();
+  setupColourDot.style.background = custom;
   customColourPreview.style.background = custom;
   customColourPreview.style.setProperty("--preview-ring", ringColorFor(custom));
   const conflict = customConflict || (!useCustomColourInput.checked && !available.length);
+  setupOptions.title = conflict ? "Choose another colour" : colourNameFor(custom);
+  setupOptions.lastChild.textContent = conflict ? " Choose another colour" : " Colour, dice & music";
   colourStatus.textContent = full ? "Room full" : conflict ? "Choose another colour" :
     `${useCustomColourInput.checked ? colourNameFor(custom) : defaultPalette.find((item) => item.id === selectedColourId).label} selected`;
   joinRoomButton.disabled = Boolean(socket || full || conflict);
@@ -580,7 +629,8 @@ function renderSeats() {
       <article class="seat ${index === state.turn && state.phase === "playing" ? "active" : ""}">
         <div class="seat-dot" style="background:${playerColorVar(player.id)}; --seat-ring:${playerRingVar(player.id)}"></div>
         <div>
-          <strong>${escapeHtml(seat.label)}</strong>
+          <strong title="${escapeHtml(seat.label)}">${escapeHtml(seat.label)}</strong>
+          <small class="compact-role">${seat.disconnected ? "Rejoining" : mine ? "You" : seatStatus} &middot; ${tokensHome}/4 home</small>
           <small>${tokensHome}/4 home</small>
         </div>
         <span class="seat-role">${seat.disconnected ? "Rejoining" : mine ? "You / " + seatStatus : seatStatus}</span>
@@ -620,10 +670,10 @@ function renderTokens() {
       token.dataset.tokenId = `${item.player.id}-${item.token}`;
       token.style.setProperty("--stack-index", index);
       token.className = `token ${item.movable ? "movable" : ""}`;
-      token.style.background = playerColorVar(item.player.id);
+      token.dataset.colour = colorFor(item.player.id);
+      token.style.setProperty("--token-colour", playerColorVar(item.player.id));
       token.style.setProperty("--token-ink", playerInkVar(item.player.id));
       token.style.setProperty("--token-ring", playerRingVar(item.player.id));
-      token.textContent = item.token + 1;
       token.type = "button";
       token.disabled = !item.movable;
       token.setAttribute("aria-label", seatLabel(item.player.id) + " token " + (item.token + 1));
@@ -642,6 +692,7 @@ function renderTokens() {
   }
 
   if (!reducedMotion.matches && state.phase !== "lobby") animateMovedTokens(previousRects);
+  refreshPawns?.();
 }
 
 function renderControls() {
@@ -650,7 +701,7 @@ function renderControls() {
   const isMyTurn = seat?.type === "human" && seat.clientId === clientId;
   const moves = availableMoves();
   const turnSignature = `${state.phase}-${state.turn}-${state.canRoll}-${state.dice}-${clientId}`;
-  if (state.phase === "playing" && isMyTurn && turnSignature !== lastTurnSignature) {
+  if (!compactMatch.matches && state.phase === "playing" && isMyTurn && turnSignature !== lastTurnSignature) {
     showToast(state.canRoll ? "Your turn to roll" : "Choose a highlighted token");
   }
   lastTurnSignature = turnSignature;
@@ -1519,6 +1570,7 @@ useCustomColourInput.addEventListener("change", () => {
 });
 
 copyInviteButton.addEventListener("click", async () => {
+  roomMenu.close();
   const url = new URL(location.href);
   url.searchParams.set("room", currentRoom);
   try {
@@ -1550,6 +1602,10 @@ document.addEventListener("pointerdown", ensureAudio, { once: true });
 document.addEventListener("keydown", ensureAudio, { once: true });
 
 createBoard();
+import("./pawns.js").then(({ createPawns }) => {
+  refreshPawns = createPawns(tokenLayer);
+  refreshPawns();
+}).catch(() => tokenLayer.classList.remove("in-3d"));
 document.fonts.load('1em "Material Symbols Rounded"').then((fonts) => {
   if (fonts.length) document.documentElement.classList.add("icons-loaded");
 }).catch(() => {}); // Keep the local symbols when the font is unavailable.

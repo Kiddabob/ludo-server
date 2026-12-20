@@ -20,6 +20,9 @@
           <p class="subtitle">Choose a username, host a room, or join a friend with a room code. AI fills empty seats when the match starts.</p>
         </div>
         <form id="setupForm" class="setup-card">
+          <button type="button" id="setupOptions" class="tonal" aria-haspopup="dialog" hidden>
+            <span id="setupColourDot"></span> Colour, dice &amp; music
+          </button>
           <div id="account" hidden>
             <div id="googleLogin"></div>
             <span id="accountName"></span>
@@ -77,7 +80,26 @@
         </form>
       </section>
 
+      <dialog id="setupMenu" aria-labelledby="setupMenuTitle">
+        <div class="panel-heading">
+          <h2 id="setupMenuTitle">Customise</h2>
+          <form method="dialog"><button class="tonal" autofocus>Done</button></form>
+        </div>
+      </dialog>
       <section id="gameShell" class="hidden">
+        <header id="matchBar" hidden>
+          <button class="icon-button" id="openRoomMenu" type="button" aria-haspopup="dialog" aria-label="Room menu" title="Room menu">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <strong id="mobileCode"></strong>
+          <button class="tonal" id="openActivity" type="button" aria-haspopup="dialog">Activity</button>
+        </header>
+        <dialog id="roomMenu" aria-labelledby="roomMenuTitle">
+          <div class="panel-heading">
+            <h2 id="roomMenuTitle">Room</h2>
+            <form method="dialog"><button class="tonal" autofocus>Done</button></form>
+          </div>
+        </dialog>
         <section class="top-bar">
           <div>
             <p class="eyebrow">Live room</p>
