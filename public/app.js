@@ -1265,6 +1265,7 @@ function getSessionId() {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
+  window.dispatchEvent(new Event("ludo-theme"));
   document.querySelector("#themeIcon").textContent = theme === "dark" ? "light_mode" : "dark_mode";
   localStorage.setItem("ludoTheme", theme);
 }

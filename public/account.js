@@ -7,6 +7,15 @@ let checking = new URLSearchParams(location.search).get("support") === "received
 let attempts = 0;
 let timer;
 
+function renderLogin() {
+  if (login.hidden || !window.google?.accounts?.id) return;
+  const dark = document.documentElement.dataset.theme === "dark";
+  login.replaceChildren();
+  google.accounts.id.renderButton(login, {
+    theme: dark ? "filled_black" : "outline", shape: "pill", size: "large"
+  });
+}
+
 async function refresh(method = "GET", credential) {
   try {
     const response = await fetch("/api/auth", {
@@ -42,12 +51,12 @@ async function refresh(method = "GET", credential) {
         document.head.append(script);
       });
     }
-    login.replaceChildren();
     google.accounts.id.initialize({
       client_id: audience,
       callback: result => refresh("POST", result.credential)
     });
-    google.accounts.id.renderButton(login, { theme: "outline", shape: "pill", size: "large" });
+    renderLogin();
+    window.addEventListener("ludo-theme", renderLogin);
   } catch {
     showToast(method === "DELETE" ? "Could not sign out. Please retry." : "Google sign-in unavailable. You can still play as a guest.");
   }
