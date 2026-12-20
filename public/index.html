@@ -46,20 +46,25 @@
             <div id="colourSwatches" class="colour-swatches"></div>
             <label class="custom-toggle">
               <input id="useCustomColour" type="checkbox">
-              Custom HSL colour
+              Custom colour
             </label>
             <div id="hslControls" class="hsl-controls hidden">
+              <div class="setup-row">
+                <output id="colourHex" for="hueRange satRange lightRange"></output>
+                <button type="button" class="text-button" id="switchPicker">Use HSL sliders</button>
+              </div>
+              <button type="button" id="colourField" aria-label="Colour gradient" title="Use arrow keys to change saturation and brightness"></button>
               <label>
                 Hue
                 <input id="hueRange" type="range" min="0" max="360" value="214">
               </label>
-              <label>
+              <label hidden>
                 Saturation
-                <input id="satRange" type="range" min="0" max="100" value="72">
+                <input id="satRange" type="range" min="0" max="100" step="0.01" value="72">
               </label>
-              <label>
+              <label hidden>
                 Lightness
-                <input id="lightRange" type="range" min="0" max="100" value="58">
+                <input id="lightRange" type="range" min="0" max="100" step="0.01" value="58">
               </label>
             </div>
           </section>
@@ -162,6 +167,7 @@
             <option value="bossa">Bossa Antigua</option>
             <option value="dream">Dream Culture</option>
             <option value="aces">Aces High</option>
+            <option value="one-more-six-orchestra">One More Six (Orchestral)</option>
           </select>
         </label>
         <label>My music (this device only)

@@ -70,6 +70,9 @@ const colourStatus = document.querySelector("#colourStatus");
 const customColourPreview = document.querySelector("#customColourPreview");
 const useCustomColourInput = document.querySelector("#useCustomColour");
 const hslControls = document.querySelector("#hslControls");
+const colourField = document.querySelector("#colourField");
+const switchPicker = document.querySelector("#switchPicker");
+const colourHex = document.querySelector("#colourHex");
 const hueRange = document.querySelector("#hueRange");
 const satRange = document.querySelector("#satRange");
 const lightRange = document.querySelector("#lightRange");
@@ -542,6 +545,7 @@ function renderColourPicker() {
 
   const custom = selectedColour();
   const customConflict = useCustomColourInput.checked && colourTooClose(custom);
+  colourHex.value = custom.toUpperCase();
   customColourPreview.style.background = custom;
   customColourPreview.style.setProperty("--preview-ring", ringColorFor(custom));
   const conflict = customConflict || (!useCustomColourInput.checked && !available.length);
@@ -1457,13 +1461,61 @@ setupRoomCodeInput.addEventListener("input", () => {
   roomPreviewTimer = setTimeout(loadRoomPreview, 280);
 });
 
+// The square uses HSV. Keep the HSL inputs as the source for previews and joins.
+let fieldX = 0, fieldY = 0;
+function updateField(fromSliders = true) {
+  if (fromSliders) {
+    const l = lightRange.valueAsNumber / 100;
+    const v = l + satRange.valueAsNumber / 100 * Math.min(l, 1 - l);
+    if (v) fieldX = 2 * (1 - l / v);
+    fieldY = 1 - v;
+  }
+  colourField.style.setProperty("--x", fieldX * 100 + "%");
+  colourField.style.setProperty("--y", fieldY * 100 + "%");
+  colourField.style.setProperty("--hue", hueRange.value);
+  renderColourPicker();
+}
+
+function choosePoint(x, y) {
+  fieldX = Math.max(0, Math.min(1, x));
+  fieldY = Math.max(0, Math.min(1, y));
+  const v = 1 - fieldY;
+  const l = v * (1 - fieldX / 2);
+  lightRange.value = l * 100;
+  satRange.value = l > 0 && l < 1 ? 100 * (v - l) / Math.min(l, 1 - l) : 0;
+  updateField(false);
+}
+
+function dragColour(event) {
+  if (!colourField.hasPointerCapture(event.pointerId)) return;
+  const rect = colourField.getBoundingClientRect();
+  choosePoint((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+}
+colourField.addEventListener("pointerdown", (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  colourField.setPointerCapture(event.pointerId);
+  dragColour(event);
+});
+colourField.addEventListener("pointermove", dragColour);
+colourField.addEventListener("keydown", (event) => {
+  const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 0.1 : 0.01;
+  choosePoint(fieldX + delta[0] * step, fieldY + delta[1] * step);
+});
+switchPicker.addEventListener("click", () => {
+  colourField.hidden = !colourField.hidden;
+  satRange.parentElement.hidden = lightRange.parentElement.hidden = !colourField.hidden;
+  switchPicker.textContent = colourField.hidden ? "Use gradient" : "Use HSL sliders";
+});
 useCustomColourInput.addEventListener("change", () => {
   hslControls.classList.toggle("hidden", !useCustomColourInput.checked);
-  renderColourPicker();
+  updateField();
 });
 
 [hueRange, satRange, lightRange].forEach((input) => {
-  input.addEventListener("input", renderColourPicker);
+  input.addEventListener("input", () => updateField(input !== hueRange));
 });
 
 copyInviteButton.addEventListener("click", async () => {

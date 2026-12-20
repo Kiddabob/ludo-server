@@ -22,7 +22,7 @@ volume.value = localStorage.getItem("musicVolume") ?? "65";
 
 function mix() {
   // Match the recordings to the original loop.
-  const level = (volume.valueAsNumber / 100) ** 2 * ([1, 0.71, 0.64, 0.84, 0.51, 0.245][track.selectedIndex] ?? 0.5);
+  const level = (volume.valueAsNumber / 100) ** 2 * ([1, 0.71, 0.64, 0.84, 0.51, 0.245, 0.537][track.selectedIndex] ?? 0.5);
   if (gain) gain.gain.setTargetAtTime(level, context.currentTime, 0.03);
   else music.volume = level;
 }

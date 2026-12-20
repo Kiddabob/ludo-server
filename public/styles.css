@@ -1546,6 +1546,39 @@ input:focus {
   padding: 0;
 }
 
+#colourField {
+  position: relative;
+  width: 100%;
+  height: clamp(120px, 20dvh, 190px);
+  border-radius: 14px;
+  touch-action: none;
+  cursor: crosshair;
+  transform: none;
+  background: linear-gradient(transparent, black), linear-gradient(to right, white, hsl(var(--hue) 100% 50%));
+}
+
+#colourField::after {
+  content: "";
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow: 0 0 0 1px #0009, inset 0 0 0 1px #0006;
+}
+
+#hueRange {
+  appearance: none;
+  height: 18px;
+  min-height: 0;
+  border-radius: 12px;
+  accent-color: white;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+
 #musicDialog :is(label, input, select) { min-width: 0; max-width: 100%; }
 #musicDialog #localSongs {
   width: 100%;
