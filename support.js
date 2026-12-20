@@ -101,6 +101,7 @@ async function support(request, response, path, user, origin) {
     if (user.owner || (await membership(user.sub)).unlocked) return done(409);
     const price = await getSupportPrice();
     const session = await stripe.checkout.sessions.create({
+      payment_method_types: ["card"],
       mode: "payment", client_reference_id: accountHash(user.sub), metadata: { product: "ludo-dice" },
       line_items: [{ price: price.id, quantity: 1 }],
       success_url: origin + "/?support=received", cancel_url: origin + "/"
