@@ -12,6 +12,35 @@ before(async () => {
 });
 after(() => server.close());
 
+test("Google login checks origin, keeps identity private and signs out", async t => {
+  const { OAuth2Client } = require("google-auth-library");
+  const { origin } = require("./auth");
+  const endpoint = url + "/api/auth";
+  const headers = { origin, "Content-Type": "application/json" };
+  const login = { method: "POST", headers, body: JSON.stringify({ credential: "fixture" }) };
+  assert.equal((await fetch(endpoint, { ...login, headers: {} })).status, 403);
+  const { audience } = await (await fetch(endpoint)).json();
+  t.mock.method(OAuth2Client.prototype, "verifyIdToken", async options => {
+    assert.equal(options.audience, audience);
+    assert.equal(options.idToken, "fixture");
+    return { getPayload: () => ({ sub: "private-id", given_name: "PrivateName" }) };
+  });
+  const response = await fetch(endpoint, login);
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const session = { headers: { cookie, origin } };
+  assert.equal((await (await fetch(endpoint, session)).json()).name, "PrivateName");
+  const socket = new WebSocket(url.replace("http:", "ws:") + "/?room=LOGIN", session);
+  t.after(() => socket.close(4000));
+  await once(socket, "message");
+  socket.send(JSON.stringify({ type: "join", host: true, sessionId: "guest-session", name: "Nickname" }));
+  const [data] = await once(socket, "message");
+  assert.match(String(data), /Nickname/);
+  assert.doesNotMatch(String(data), /private-id|PrivateName|guest-session/);
+  await fetch(endpoint, { ...session, method: "DELETE" });
+  assert.equal((await (await fetch(endpoint, session)).json()).name, null);
+});
+
 test("music can seek to the end and restart at byte zero", async () => {
   const get = range => fetch(url + "/one-more-six.mp3", { headers: { Range: "bytes=" + range } });
   const tail = await get("-8");

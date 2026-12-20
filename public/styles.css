@@ -1443,6 +1443,15 @@ input:focus {
   backdrop-filter: blur(24px);
 }
 
+#account {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
 .setup-card input {
   width: 100%;
 }

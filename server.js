@@ -3,6 +3,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { WebSocket, WebSocketServer } = require("ws");
+const { auth, account, origin } = require("./auth");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -395,9 +396,10 @@ function discoverable({ game }) {
     game.seats.some(s => s.type === "ai");
 }
 
-function joinRoom(code, socket, clientId, message) {
-  const sessionId = String(message.sessionId || "");
-  if (!/^[a-zA-Z0-9-]{8,64}$/.test(sessionId)) throw new Error("Invalid session");
+function joinRoom(code, socket, clientId, message, user) {
+  const guest = String(message.sessionId || "");
+  if (!/^[a-zA-Z0-9-]{8,64}$/.test(guest)) throw new Error("Invalid session");
+  const sessionId = user ? "google:" + user.sub : guest;
   let room = rooms.get(code);
   if (message.host) {
     if (room) throw new Error("Room code in use. Please try hosting again.");
@@ -484,6 +486,7 @@ function serveFile(request, response) {
     response.end("Invalid request");
     return;
   }
+  if (urlPath === "/api/auth") return auth(request, response);
   if (urlPath === "/api/find-room") {
     const open = Array.from(rooms.values()).filter(discoverable);
     const match = open[Math.floor(Math.random() * open.length)];
@@ -556,7 +559,8 @@ sockets.on("connection", (socket, request) => {
       const message = JSON.parse(data.toString());
       if (!room) {
         if (message.type !== "join" || !code || !/^[A-Z0-9]{1,8}$/.test(code)) throw new Error("Invalid room code.");
-        room = joinRoom(code, socket, clientId, message);
+        const user = request.headers.origin === origin ? account(request) : null;
+        room = joinRoom(code, socket, clientId, message, user);
       } else {
         handleMessage(room, clientId, message);
       }

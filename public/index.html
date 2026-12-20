@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ludo Online Multiplayer</title>
+    <link rel="icon" type="image/svg+xml" href="/ludo.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -19,6 +20,11 @@
           <p class="subtitle">Choose a username, host a room, or join a friend with a room code. AI fills empty seats when the match starts.</p>
         </div>
         <form id="setupForm" class="setup-card">
+          <div id="account" hidden>
+            <div id="googleLogin"></div>
+            <span id="accountName"></span>
+            <button type="button" class="tonal" id="signOut" hidden>Sign out</button>
+          </div>
           <label>
             Username
             <input id="setupName" maxlength="18" value="Player" autocomplete="nickname">
@@ -202,6 +208,7 @@
     </main>
 
     <script src="/app.js"></script>
+    <script type="module" src="/account.js"></script>
     <script type="module" src="/music.js"></script>
   </body>
 </html>
