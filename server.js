@@ -4,7 +4,7 @@ const http = require("http");
 const path = require("path");
 const { WebSocket, WebSocketServer } = require("ws");
 const { auth, account, origin } = require("./auth");
-const { support } = require("./support");
+const { support, checkStorage } = require("./support");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -579,6 +579,7 @@ sockets.on("connection", (socket, request) => {
 
 if (require.main === module) {
   server.listen(PORT, () => {
+    void checkStorage();
     console.log(`Ludo Online Multiplayer running at http://localhost:${PORT}`);
   });
 }

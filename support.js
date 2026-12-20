@@ -18,7 +18,7 @@ async function bridge(data) {
     headers: { "Content-Type": "application/json", "X-Ludo-Time": String(timestamp), "X-Ludo-Signature": signature },
     body
   });
-  if (!response.ok) throw new Error("Supporter storage unavailable");
+  if (!response.ok) throw new Error("Supporter storage unavailable", { cause: response.status });
   const { unlocked } = await response.json();
   if (typeof unlocked !== "boolean") throw new Error("Invalid supporter response");
   return unlocked;
@@ -27,6 +27,20 @@ async function bridge(data) {
 async function unlocked(sub) {
   if (!LUDO_BRIDGE_KEY) return false;
   return bridge({ action: "check", account: accountHash(sub) });
+}
+
+async function checkStorage() {
+  if (!LUDO_BRIDGE_KEY || LUDO_BRIDGE_KEY.length < 32) {
+    console.warn("Ludo storage: signing key missing or too short");
+    return;
+  }
+  try {
+    await unlocked("storage-health-check");
+    console.log("Ludo storage: signed database read succeeded");
+  } catch (error) {
+    const reason = Number.isInteger(error.cause) ? "HTTP " + error.cause : "connection or response error";
+    console.error("Ludo storage: signed database read failed (" + reason + ")");
+  }
 }
 
 async function fulfill(session, price, save = bridge) {
@@ -78,4 +92,4 @@ async function support(request, response, path, user, origin) {
     done(200, { url: session.url });
   } catch { done(503); }
 }
-module.exports = { enabled, unlocked, fulfill, support };
+module.exports = { enabled, unlocked, fulfill, support, checkStorage };
