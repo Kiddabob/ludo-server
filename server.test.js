@@ -12,6 +12,22 @@ before(async () => {
 });
 after(() => server.close());
 
+test("supporter access requires a paid Ludo Checkout session for the configured price", async () => {
+  const { fulfill } = require("./support");
+  const session = { metadata: { product: "ludo-dice" }, id: "cs_test", mode: "payment",
+    client_reference_id: "account", amount_total: 250, currency: "gbp", payment_status: "paid",
+    line_items: { data: [{ price: { id: "price_test" } }] } };
+  const writes = [];
+  const db = { query: (sql, values) => writes.push(values) };
+  for (const change of [{ payment_status: "unpaid" }, { amount_total: 0 }, { client_reference_id: null },
+    { metadata: {} }, { line_items: { data: [] } }]) {
+    assert.equal(await fulfill({ ...session, ...change }, "price_test", db), false);
+  }
+  assert.equal(await fulfill(session, "price_other", db), false);
+  assert.equal(await fulfill(session, "price_test", db), true);
+  assert.deepEqual(writes, [["account", "cs_test", 250, "gbp"]]);
+});
+
 test("Google login checks origin, keeps identity private and signs out", async t => {
   const { OAuth2Client } = require("google-auth-library");
   const { origin } = require("./auth");

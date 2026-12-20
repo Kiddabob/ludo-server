@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const { OAuth2Client } = require("google-auth-library");
+const { enabled, unlocked } = require("./support");
 
 const audience = "377115408540-jp881b34muah3ubo9od7jarnrtffnldu.apps.googleusercontent.com";
 const origin = "https://ludo.kiddabob.co.uk";
@@ -28,9 +29,20 @@ async function auth(request, response) {
   response.setHeader("Content-Type", "application/json");
   function reply(status, name = null) {
     response.writeHead(status);
-    response.end(JSON.stringify({ name, audience }));
+    response.end(JSON.stringify({ name, audience, supporter: Boolean(name && session?.supporter),
+      checkout: Boolean(name && enabled && session?.storageReady) }));
   }
-  if (request.method === "GET") return reply(200, account(request)?.name);
+  let session = account(request);
+  async function profile() {
+    if (session) {
+      try {
+        session.supporter = await unlocked(session.sub);
+        session.storageReady = true;
+      } catch { session.storageReady = false; }
+    }
+    reply(200, session?.name);
+  }
+  if (request.method === "GET") return profile();
   if (request.headers.origin !== origin) return reply(403);
   const attrs = "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=";
   if (request.method === "DELETE") {
@@ -53,9 +65,10 @@ async function auth(request, response) {
     const key = crypto.randomBytes(32).toString("hex");
     const name = given_name || "Google player";
     sessions.delete(sessionKey(request));
-    sessions.set(key, { sub, name, expires: Date.now() + lifetime * 1000 });
+    session = { sub, name, expires: Date.now() + lifetime * 1000 };
+    sessions.set(key, session);
     response.setHeader("Set-Cookie", cookie + "=" + key + attrs + lifetime);
-    reply(200, name);
+    return profile();
   } catch {
     reply(401);
   }

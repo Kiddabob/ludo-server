@@ -4,6 +4,7 @@ const http = require("http");
 const path = require("path");
 const { WebSocket, WebSocketServer } = require("ws");
 const { auth, account, origin } = require("./auth");
+const { support } = require("./support");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -227,6 +228,7 @@ function rollDice(game, clientId = null) {
   game.dice = 1 + Math.floor(Math.random() * 6);
   game.rollId += 1;
   game.lastRoll = {
+    finish: seat.finish,
     color: seat.colourDie ? seat.color : "#ffffff",
     id: game.rollId,
     playerId: seat.playerId,
@@ -364,6 +366,7 @@ function releaseSeat(room, seat) {
   seat.label = players.find((player) => player.id === seat.playerId).name;
   seat.type = "ai";
   seat.colourDie = false;
+  seat.finish = null;
   seat.sessionId = null;
   seat.disconnected = false;
   refreshAiSeatColors(game);
@@ -431,7 +434,8 @@ function joinRoom(code, socket, clientId, message, user) {
     addLog(game, `${seat.label} joined the room.`);
   }
   game.hostSessionId ||= sessionId;
-  seat.colourDie = message.colourDie === true;
+  seat.finish = user?.supporter && ["gilt", "frost"].includes(message.finish) ? message.finish : null;
+  seat.colourDie = Boolean(seat.finish) || message.colourDie === true;
   seat.clientId = clientId;
   seat.disconnected = false;
   room.clients.set(clientId, socket);
@@ -487,6 +491,9 @@ function serveFile(request, response) {
     return;
   }
   if (urlPath === "/api/auth") return auth(request, response);
+  if (urlPath === "/api/checkout" || urlPath === "/api/stripe/webhook") {
+    return support(request, response, urlPath, account(request), origin);
+  }
   if (urlPath === "/api/find-room") {
     const open = Array.from(rooms.values()).filter(discoverable);
     const match = open[Math.floor(Math.random() * open.length)];

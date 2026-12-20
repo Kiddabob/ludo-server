@@ -83,6 +83,7 @@ const diceRollCanvas = document.querySelector("#diceRollCanvas");
 let renderer;
 const diceReady = import("./die.js").then(module => { renderer = module; }).catch(() => {});
 let colourDie = localStorage.getItem("colourDie") === "true";
+let finish = null;
 
 const outerTrack = [
   [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5], [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6], [0, 7],
@@ -237,7 +238,7 @@ function connect(room, host = false) {
   socket.addEventListener("open", () => {
     if (token !== connectionToken) return;
     send({ type: "join", host, name: playerName, sessionId, discovered: !state && currentRoom === discoveredCode,
-      seat: selectedSeatIndex(), color: selectedColour(), colourDie });
+      seat: selectedSeatIndex(), color: selectedColour(), colourDie, finish });
   });
 
   let joined = false;
@@ -341,7 +342,8 @@ function receiveState(next) {
   diceValue.dataset.value = 0;
   diceValue.textContent = "Rolling";
   turnHint.textContent = `${seatLabel(roll.playerId)} is rolling...`;
-  animateRenderedDie(roll.value, rollColour(next), () => {
+  const roller = next.seats.find(seat => seat.playerId === roll.playerId);
+  animateRenderedDie(roll.value, rollColour(next), roller?.type === "ai" ? finish : roll.finish, () => {
     const result = pendingRoll;
     pendingRoll = null;
     applyState(result);
@@ -750,7 +752,7 @@ function stopDie() {
   diceRollCanvas.classList.remove("show", "landed");
 }
 
-function animateRenderedDie(value, color, onReveal) {
+function animateRenderedDie(value, color, style, onReveal) {
   const context = diceRollCanvas.getContext("2d");
   if (!context) return onReveal();
   const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -812,7 +814,7 @@ function animateRenderedDie(value, color, onReveal) {
     });
     context.clearRect(0, 0, width, height);
     const lift = sample?.height ?? Math.abs(Math.sin(progress * Math.PI * 5)) * remaining;
-    paintDie(context, position.x, position.y, size * (1 + lift * 0.09), sample?.rotation || angles, color, lift, angles);
+    paintDie(context, position.x, position.y, size * (1 + lift * 0.09), sample?.rotation || angles, color, lift, angles, style);
 
     if (progress < 1) {
       animateRenderedDie.frame = requestAnimationFrame(frame);
@@ -877,11 +879,11 @@ const dieFaces = [
   { value: 4, normal: [0, -1, 0], center: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] }
 ];
 
-function paintDie(context, x, y, size, rotation, color, height, fallback = rotation) {
+function paintDie(context, x, y, size, rotation, color, height, fallback = rotation, style) {
   const ink = contrastTextFor(color);
   if (renderer) {
     try {
-      renderer.draw(context, x, y, size, rotation, color, ink, height);
+      renderer.draw(context, x, y, size, rotation, color, ink, height, style);
       return;
     } catch {
       renderer = null;
@@ -1292,17 +1294,26 @@ const whiteButton = document.querySelector("#whiteDie");
 const colourButton = document.querySelector("#colourDie");
 const testButton = document.querySelector("#testDie");
 let draft, previewFrame, pose;
+const finishes = document.querySelector("#finishes");
+function setSupporter(unlocked) {
+  finishes.hidden = !unlocked;
+  finish = unlocked ? localStorage.getItem("finish") : null;
+  if (!["gilt", "frost"].includes(finish)) finish = null;
+  updateWorkshop();
+}
+for (const button of finishes.children) button.onclick = () => chooseDie(button.id);
 
 function updateWorkshop() {
-  workshop.textContent = "Dice Workshop · " + (colourDie ? "Player Colour" : "Classic White");
+  workshop.textContent = "Dice Workshop · " + (finish ? document.getElementById(finish).textContent : colourDie ? "Player Colour" : "Classic White");
 }
 
 function preview(rotation = pose, height = 0) {
   whiteButton.setAttribute("aria-pressed", !draft);
-  colourButton.setAttribute("aria-pressed", draft);
+  colourButton.setAttribute("aria-pressed", draft === true);
+  for (const button of finishes.children) button.setAttribute("aria-pressed", draft === button.id);
   const ctx = sampleCanvas.getContext("2d");
   ctx.clearRect(0, 0, 600, 400);
-  paintDie(ctx, 300, 196 - height * 12, 103, rotation, draft ? selectedColour() : "#ffffff", height, pose);
+  paintDie(ctx, 300, 196 - height * 12, 103, rotation, draft ? selectedColour() : "#ffffff", height, pose, typeof draft === "string" ? draft : null);
 }
 
 function chooseDie(useColour) {
@@ -1316,14 +1327,16 @@ function chooseDie(useColour) {
 updateWorkshop();
 workshop.onclick = () => {
   dialog.showModal();
-  chooseDie(colourDie);
+  chooseDie(finish || colourDie);
   diceReady.then(() => { if (dialog.open && !testButton.disabled) preview(); });
 };
 whiteButton.onclick = () => chooseDie(false);
 colourButton.onclick = () => chooseDie(true);
 dialog.onclose = () => cancelAnimationFrame(previewFrame);
 document.querySelector("#saveDie").onclick = () => {
-  colourDie = draft;
+  finish = typeof draft === "string" && !finishes.hidden ? draft : null;
+  localStorage.setItem("finish", finish || "");
+  colourDie = Boolean(draft);
   localStorage.setItem("colourDie", colourDie);
   updateWorkshop();
   dialog.close();

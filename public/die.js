@@ -46,18 +46,27 @@ export function currentPose() {
   return { x, y, z };
 }
 
-export function draw(context, x, y, size, rotation, color, ink, height = 0) {
+export function draw(context, x, y, size, rotation, color, ink, height = 0, style) {
   if (renderer.getContext().isContextLost()) throw new Error("WebGL unavailable");
-  if (previous !== color) {
+  const key = color + (style || "");
+  if (previous !== key) {
     const base = new T.Color(color).lerp(new T.Color(0x344259), 0.04);
     const pip = new T.Color(ink);
     const shade = new T.Color();
+    const trim = new T.Color(style === "gilt" ? 0xffbf43 : 0xe2faff);
+    die.material.roughness = style === "gilt" ? 0.14 : style === "frost" ? 0.72 : 0.27;
     dots.forEach((weight, i) => {
       shade.lerpColors(pip, base, weight);
+      if (style) {
+        const edge = 2 * Math.max(Math.abs(uv.getX(i) - 0.5), Math.abs(uv.getY(i) - 0.5));
+        const blend = style === "gilt" ? T.MathUtils.smoothstep(edge, 0.78, 0.83)
+          : T.MathUtils.smoothstep(edge, 0.48, 1) * (0.72 + 0.22 * Math.sin(i * 42));
+        shade.lerp(trim, blend * weight);
+      }
       colors.setXYZ(i, shade.r, shade.g, shade.b);
     });
     colors.needsUpdate = true;
-    previous = color;
+    previous = key;
   }
   if (rotation.isQuaternion) die.quaternion.copy(rotation);
   else die.rotation.set(rotation.x, rotation.y, rotation.z, "ZYX");

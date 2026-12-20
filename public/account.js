@@ -2,6 +2,10 @@ const panel = document.querySelector("#account");
 const login = document.querySelector("#googleLogin");
 const label = document.querySelector("#accountName");
 const logout = document.querySelector("#signOut");
+const support = document.querySelector("#support");
+let checking = new URLSearchParams(location.search).get("support") === "received";
+let attempts = 0;
+let timer;
 
 async function refresh(method = "GET", credential) {
   try {
@@ -10,7 +14,20 @@ async function refresh(method = "GET", credential) {
       body: credential ? JSON.stringify({ credential }) : undefined
     });
     if (!response.ok) throw new Error();
-    const { name, audience } = await response.json();
+    const { name, audience, checkout, supporter } = await response.json();
+    clearTimeout(timer);
+    if (checking && name) {
+      if (supporter) {
+        checking = false;
+        showToast("Supporter dice unlocked in the Dice Workshop!");
+      } else if (++attempts < 8) {
+        timer = setTimeout(() => refresh(), 3000);
+      } else {
+        showToast("Payment not confirmed yet. Refresh later to check.");
+      }
+    }
+    support.hidden = !checkout || supporter || checking;
+    setSupporter(supporter);
     login.hidden = Boolean(name);
     logout.hidden = !name;
     label.textContent = name ? "Signed in as " + name : "";
@@ -25,6 +42,7 @@ async function refresh(method = "GET", credential) {
         document.head.append(script);
       });
     }
+    login.replaceChildren();
     google.accounts.id.initialize({
       client_id: audience,
       callback: result => refresh("POST", result.credential)
@@ -36,4 +54,14 @@ async function refresh(method = "GET", credential) {
 }
 
 logout.onclick = () => refresh("DELETE");
+support.onclick = async () => {
+  support.disabled = true;
+  try {
+    const response = await fetch("/api/checkout", { method: "POST" });
+    if (!response.ok) throw new Error();
+    location.assign((await response.json()).url);
+  } catch {
+    showToast("Checkout unavailable. Refresh and try again.");
+  } finally { support.disabled = false; }
+};
 if (location.origin === "https://ludo.kiddabob.co.uk") refresh();
