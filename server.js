@@ -499,7 +499,23 @@ function serveFile(request, response) {
       response.end("Not found");
       return;
     }
-    response.writeHead(200, { "Content-Type": MIME_TYPES[path.extname(filePath)] || "application/octet-stream" });
+    const headers = { "Content-Type": MIME_TYPES[path.extname(filePath)] || "application/octet-stream" };
+    if (headers["Content-Type"] === "audio/mpeg") {
+      headers["Accept-Ranges"] = "bytes";
+      const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range);
+      if (range && (range[1] || range[2])) {
+        const start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+        const end = range[1] && range[2] ? Math.min(data.length - 1, Number(range[2])) : data.length - 1;
+        if (start > end) {
+          response.writeHead(416, { "Content-Range": "bytes */" + data.length });
+          return response.end();
+        }
+        headers["Content-Range"] = `bytes ${start}-${end}/${data.length}`;
+        data = data.subarray(start, end + 1);
+      }
+      headers["Content-Length"] = data.length;
+    }
+    response.writeHead(headers["Content-Range"] ? 206 : 200, headers);
     response.end(data);
   });
 }

@@ -16,7 +16,7 @@ if (!track.value) track.selectedIndex = 0;
 volume.value = localStorage.getItem("musicVolume") ?? "65";
 
 function mix() {
-  // Match the two louder recordings to the original loop.
+  // Match the recordings to the original loop.
   const level = (volume.valueAsNumber / 100) ** 2 * [1, 0.71, 0.64, 0.84, 0.51, 0.245][track.selectedIndex];
   if (gain) gain.gain.setTargetAtTime(level, context.currentTime, 0.03);
   else music.volume = level;
@@ -73,6 +73,11 @@ track.onchange = () => {
   music.src = "/" + track.value + ".mp3";
   update();
 };
+music.addEventListener("ended", () => {
+  if (!enabled || document.hidden || !music.ended) return;
+  music.currentTime = 0;
+  update();
+});
 document.addEventListener("visibilitychange", update);
 if (enabled) {
   document.addEventListener("click", () => {

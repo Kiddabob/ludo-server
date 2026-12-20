@@ -12,6 +12,19 @@ before(async () => {
 });
 after(() => server.close());
 
+test("music can seek to the end and restart at byte zero", async () => {
+  const get = range => fetch(url + "/one-more-six.mp3", { headers: { Range: "bytes=" + range } });
+  const tail = await get("-8");
+  assert.equal(tail.status, 206);
+  assert.equal((await tail.arrayBuffer()).byteLength, 8);
+  const head = await get("0-15");
+  assert.equal(head.status, 206);
+  assert.equal(head.headers.get("accept-ranges"), "bytes");
+  assert.match(head.headers.get("content-range"), /^bytes 0-15\/\d+$/);
+  assert.equal((await head.arrayBuffer()).byteLength, 16);
+  assert.equal((await get("999999999-")).status, 416);
+});
+
 async function join(t, code, name, host = false, color = "#4285f4", colourDie = false) {
   const socket = new WebSocket(url.replace("http:", "ws:") + "/?room=" + code);
   t.after(() => socket.close(4000));
