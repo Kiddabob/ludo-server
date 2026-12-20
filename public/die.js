@@ -38,7 +38,7 @@ const die = new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true
 const standard = die.material;
 geometry.setAttribute("surface", new T.Float32BufferAttribute(dots, 1));
 geometry.setAttribute("halo", new T.Float32BufferAttribute(glow, 1));
-const collections = ["obsidian", "galaxy", "crystal", "royal", "cyber", "rainbow", "molten"];
+const collections = ["obsidian", "galaxy", "crystal", "royal", "cyber", "rainbow", "molten", "founder"];
 const special = new T.ShaderMaterial({
   transparent: true,
   uniforms: { finish: { value: 0 }, seat: { value: new T.Color() }, time: { value: 0 } },
@@ -120,6 +120,23 @@ const special = new T.ShaderMaterial({
         c = .52+.47*cos(3.4*p.x+2.8*p.y+3.*normal.y+time+vec3(0.,2.094,4.189));
         c = mix(c,seat,.3+.58*smoothstep(.42,.77,edge));
         pip = vec3(.007,.01,.03);
+      } else if (finish==7) {
+        // Fold the six faces into a symmetric engraved watch dial.
+        float u = min(a.x,min(a.y,a.z));
+        float r = length(vec2(edge,u));
+        float angle = atan(u,max(edge,.001));
+        float petals = cos(8.*angle);
+        float ribbon = abs(r-.63-.12*petals);
+        float engraving = 1.-smoothstep(.007,.007+max(.012,fwidth(ribbon)),ribbon);
+        float rays = .5+.5*cos(48.*angle+5.*sin(14.*r));
+        float glint = pow(max(0.,cos(dot(p,vec3(2.,3.,1.))+normal.x*3.+time*1.8)),16.);
+        vec3 metal = gold*(.95+.55*rays)+vec3(1.,.87,.52)*glint;
+        c = seat*(.22+.58*rays+.24*cloud)+vec3(.016,.022,.055)+.15*glint;
+        c = mix(c,metal,max(engraving, smoothstep(.84,.89,edge)));
+        float jewel = abs(edge-.78)+abs(u-.78);
+        c = mix(c,metal,1.-smoothstep(.13,.16,jewel));
+        c = mix(c,seat+.32*glint,1.-smoothstep(.07,.09,jewel));
+        pip = vec3(1.,.88,.58)+.3*glint;
       } else {
         float lava = abs(cloud-.64);
         c = vec3(.018)*(.3+grain)+seat*(.14+.3*grain);
@@ -129,8 +146,9 @@ const special = new T.ShaderMaterial({
       c = c*light + (finish==3 ? .06 : .46)*shine + rim*.13;
       // Keep a true-colour enamel band visible even on a face-on landing.
       float band = smoothstep(.68,.71,edge)*(1.-smoothstep(.84,.87,edge));
+      if (finish==7) band = 0.;
       c = mix(c,contrast,.84*band);
-      c = mix(c,seat,smoothstep(.7,.73,edge)*(1.-smoothstep(.81,.84,edge)));
+      if (finish!=7) c = mix(c,seat,smoothstep(.7,.73,edge)*(1.-smoothstep(.81,.84,edge)));
       alpha = mix(alpha,1.,band);
       // A narrow keyline keeps pips legible against highlights and transparent faces.
       vec3 line = finish==5 ? vec3(1.) : vec3(.006,.009,.02);

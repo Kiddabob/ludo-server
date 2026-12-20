@@ -23,7 +23,7 @@ async function refresh(method = "GET", credential) {
       body: credential ? JSON.stringify({ credential }) : undefined
     });
     if (!response.ok) throw new Error();
-    const { name, audience, checkout, supporter } = await response.json();
+    const { name, audience, checkout, supporter, founder } = await response.json();
     clearTimeout(timer);
     if (checking && name) {
       if (supporter) {
@@ -36,10 +36,10 @@ async function refresh(method = "GET", credential) {
       }
     }
     support.hidden = !checkout || supporter || checking;
-    setSupporter(supporter);
+    setSupporter(supporter, founder);
     login.hidden = Boolean(name);
     logout.hidden = !name;
-    label.textContent = name ? "Signed in as " + name + (supporter ? " · All dice unlocked" : "") : "";
+    label.textContent = name ? "Signed in as " + name + (supporter ? " · Supporter dice unlocked" : "") : "";
     panel.hidden = false;
     if (name) return;
     if (!window.google?.accounts?.id) {

@@ -1,6 +1,6 @@
 const crypto = require("node:crypto");
 const { OAuth2Client } = require("google-auth-library");
-const { enabled, unlocked } = require("./support");
+const { enabled, membership } = require("./support");
 
 const audience = "377115408540-jp881b34muah3ubo9od7jarnrtffnldu.apps.googleusercontent.com";
 const origin = "https://ludo.kiddabob.co.uk";
@@ -36,13 +36,16 @@ async function auth(request, response) {
   function reply(status, name = null) {
     response.writeHead(status);
     response.end(JSON.stringify({ name, audience, supporter: Boolean(name && session?.supporter),
+      founder: name ? session?.founder ?? null : null,
       checkout: Boolean(name && enabled && session?.storageReady) }));
   }
   let session = account(request);
   async function profile() {
     if (session) {
       try {
-        session.supporter = session.owner || await unlocked(session.sub);
+        const access = session.owner ? { unlocked: true, founder: "Owner" } : await membership(session.sub);
+        session.supporter = access.unlocked;
+        session.founder = access.founder;
         session.storageReady = true;
       } catch { session.storageReady = false; }
     }

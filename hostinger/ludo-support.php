@@ -29,13 +29,35 @@ try {
     if ($data['action'] === 'grant') {
         if (!preg_match('/^cs_live_[A-Za-z0-9]{1,240}$/D', $data['checkout'] ?? '') ||
             !is_int($data['amount']) || $data['amount'] <= 0 || $data['currency'] !== 'gbp') reject(400);
+        // Serialize first grants so concurrent deliveries cannot share the last spot.
+        if ((int)$db->query("SELECT GET_LOCK('u992986858_ludo_founders', 3)")->fetchColumn() !== 1) reject(503);
+        $db->exec('CREATE TABLE IF NOT EXISTS ludo_founders (
+            account_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+            badge TINYINT UNSIGNED NOT NULL UNIQUE CHECK (badge BETWEEN 1 AND 100)
+        ) ENGINE=InnoDB');
+        $db->beginTransaction();
         $insert = $db->prepare('INSERT INTO ludo_supporters (account_hash,checkout_id,amount,currency)
             VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE checkout_id=checkout_id');
         $insert->execute([$account, $data['checkout'], $data['amount'], 'gbp']);
+        if ($insert->rowCount() === 1) {
+            $next = 1 + (int)$db->query('SELECT MAX(badge) FROM ludo_founders')->fetchColumn();
+            if ($next <= 100) {
+                $db->prepare('INSERT INTO ludo_founders (account_hash,badge) VALUES (?,?)')->execute([$account,$next]);
+            }
+        }
+        $db->commit();
+        $db->query("SELECT RELEASE_LOCK('u992986858_ludo_founders')")->fetchColumn();
     } elseif ($data['action'] !== 'check') reject(400);
     $check = $db->prepare('SELECT 1 FROM ludo_supporters WHERE account_hash=?');
     $check->execute([$account]);
-    echo json_encode(['unlocked' => (bool)$check->fetchColumn()]);
+    $unlocked = (bool)$check->fetchColumn();
+    $founder = null;
+    if ($unlocked) {
+        $badge = $db->prepare('SELECT badge FROM ludo_founders WHERE account_hash=?');
+        $badge->execute([$account]);
+        $founder = (int)$badge->fetchColumn() ?: null;
+    }
+    echo json_encode(['unlocked' => $unlocked, 'founder' => $founder]);
 } catch (Throwable $e) {
     reject(503);
 }

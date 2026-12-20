@@ -1597,6 +1597,10 @@ input:focus {
 #musicDialog::backdrop, #diceDialog::backdrop { background: rgb(10 20 38 / 55%); }
 #diceDialog h2 { font-size: 1.4rem; }
 #diceDialog .setup-actions { margin-top: 16px; }
+#diceDialog #founder {
+  grid-column: 1 / -1;
+}
+
 #diceDialog #finishes {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;

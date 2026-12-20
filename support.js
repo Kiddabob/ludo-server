@@ -19,13 +19,13 @@ async function bridge(data) {
     body
   });
   if (!response.ok) throw new Error("Supporter storage unavailable", { cause: response.status });
-  const { unlocked } = await response.json();
+  const { unlocked, founder } = await response.json();
   if (typeof unlocked !== "boolean") throw new Error("Invalid supporter response");
-  return unlocked;
+  return { unlocked, founder: unlocked && Number.isInteger(founder) && founder >= 1 && founder <= 100 ? founder : null };
 }
 
-async function unlocked(sub) {
-  if (!LUDO_BRIDGE_KEY) return false;
+async function membership(sub) {
+  if (!LUDO_BRIDGE_KEY) return { unlocked: false, founder: null };
   return bridge({ action: "check", account: accountHash(sub) });
 }
 
@@ -35,7 +35,7 @@ async function checkStorage() {
     return;
   }
   try {
-    await unlocked("storage-health-check");
+    await membership("storage-health-check");
     console.log("Ludo storage: signed database read succeeded");
   } catch (error) {
     const reason = Number.isInteger(error.cause) ? "HTTP " + error.cause : "connection or response error";
@@ -60,7 +60,7 @@ async function checkStripePrice() {
   }
 }
 
-async function fulfill(session, price, save = bridge) {
+async function fulfill(session, price, save = async data => (await bridge(data)).unlocked) {
   if (session.metadata?.product !== "ludo-dice" || session.mode !== "payment" ||
       session.payment_status !== "paid" || !(session.amount_total > 0) ||
       session.currency !== "gbp" || !/^[a-f0-9]{64}$/.test(session.client_reference_id) ||
@@ -98,7 +98,7 @@ async function support(request, response, path, user, origin) {
       return done(200);
     }
     if (!enabled || !user || request.headers.origin !== origin) return done(403);
-    if (user.owner || await unlocked(user.sub)) return done(409);
+    if (user.owner || (await membership(user.sub)).unlocked) return done(409);
     const price = await getSupportPrice();
     const session = await stripe.checkout.sessions.create({
       mode: "payment", client_reference_id: accountHash(user.sub), metadata: { product: "ludo-dice" },
@@ -108,4 +108,4 @@ async function support(request, response, path, user, origin) {
     done(200, { url: session.url });
   } catch { done(503); }
 }
-module.exports = { enabled, unlocked, fulfill, support, checkStorage, checkStripePrice };
+module.exports = { enabled, membership, fulfill, support, checkStorage, checkStripePrice };

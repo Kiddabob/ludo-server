@@ -1296,10 +1296,13 @@ const colourButton = document.querySelector("#colourDie");
 const testButton = document.querySelector("#testDie");
 let draft, previewFrame, pose;
 const finishes = document.querySelector("#finishes");
-function setSupporter(unlocked) {
+function setSupporter(unlocked, founder) {
+  const badge = document.querySelector("#founder");
+  badge.hidden = !founder;
+  if (founder) badge.textContent = "Founder's Edition · " + (founder === "Owner" ? founder : "#" + String(founder).padStart(3, "0"));
   finishes.hidden = !unlocked;
   finish = unlocked ? localStorage.getItem("finish") : null;
-  if (![...finishes.children].some(button => button.id === finish)) finish = null;
+  if (![...finishes.children].some(button => !button.hidden && button.id === finish)) finish = null;
   updateWorkshop();
 }
 for (const button of finishes.children) button.onclick = () => chooseDie(button.id);
