@@ -314,6 +314,12 @@ function applyState(next) {
   render();
 }
 
+function rollColour({ lastRoll, seats }) {
+  const roller = seats.find(seat => seat.playerId === lastRoll.playerId);
+  if (roller?.type === "ai") return colourDie ? roller.color : "#ffffff";
+  return lastRoll.color;
+}
+
 function receiveState(next) {
   const roll = next.lastRoll;
   if (!roll || next.phase !== "playing" || document.hidden) stopDie();
@@ -332,7 +338,7 @@ function receiveState(next) {
   diceValue.dataset.value = 0;
   diceValue.textContent = "Rolling";
   turnHint.textContent = `${seatLabel(roll.playerId)} is rolling...`;
-  animateRenderedDie(roll.value, roll.color, () => {
+  animateRenderedDie(roll.value, rollColour(next), () => {
     const result = pendingRoll;
     pendingRoll = null;
     applyState(result);
@@ -753,43 +759,36 @@ function animateRenderedDie(value, color, onReveal) {
   diceRollCanvas.classList.add("show");
 
   const rollRect = rollButton.getBoundingClientRect();
+  const size = clamp(Math.min(width, height) * 0.043, 36, 90);
+  const margin = size * 1.8;
   const start = {
-    x: rollRect.left + rollRect.width / 2,
-    y: rollRect.top + rollRect.height / 2
+    x: clamp(rollRect.left + rollRect.width / 2, margin, width - margin),
+    y: clamp(rollRect.top + rollRect.height / 2, margin, height - margin)
   };
-  const margin = 64;
-  const end = randomViewportPoint(width, height, margin, start, Math.min(width, height) * 0.28);
-  const controlA = randomViewportPoint(width, height, margin, start, Math.min(width, height) * 0.18);
-  const controlB = randomViewportPoint(width, height, margin, end, Math.min(width, height) * 0.18);
+  const end = randomViewportPoint(width, height, margin, start, Math.max(width, height) * 0.42);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
   const duration = 1380 + Math.random() * 320;
-  const bounceCount = 4.6 + Math.random() * 1.8;
-  const spinSpeed = 7.2 + Math.random() * 3.2;
-  const sideDrift = (Math.random() > 0.5 ? 1 : -1) * Math.min(150, width * (0.08 + Math.random() * 0.06));
+  const spin = clamp(Math.hypot(dx, dy) / size, 4 * Math.PI, 9 * Math.PI);
   const startedAt = performance.now();
   const bounceMarks = new Set();
-  const samples = renderer?.tumble(value);
+  const samples = renderer?.tumble(value, dx, dy, spin);
   let lastSample = -1;
 
 
   cancelAnimationFrame(animateRenderedDie.frame);
   function frame(now) {
     const progress = Math.min(1, (now - startedAt) / duration);
-    const eased = easeOutCubic(progress);
-    const base = cubicBezier(start, controlA, controlB, end, eased);
-    const bounce = Math.abs(Math.sin(progress * Math.PI * bounceCount)) * (1 - progress) * Math.min(150, height * 0.16);
-    const skid = Math.sin(progress * Math.PI * 2.6) * (1 - progress) * sideDrift;
-    const spin = progress * Math.PI * spinSpeed;
-    const wobble = Math.sin(progress * Math.PI * 8) * (1 - progress) * 0.6;
-    const settle = progress < 0.82 ? 0 : easeOutCubic((progress - 0.82) / 0.18);
+    const remaining = (1 - progress) ** 1.45;
     const position = {
-      x: clamp(base.x + skid, margin, width - margin),
-      y: clamp(base.y - bounce, margin, height - margin)
+      x: end.x - dx * remaining,
+      y: end.y - dy * remaining
     };
     const rotation = settledRotationFor(value);
     const angles = {
-      x: rotation.x * settle + spin * (1 - settle) + wobble,
-      y: rotation.y * settle + spin * 0.78 * (1 - settle) - wobble,
-      z: rotation.z * settle + spin * 0.32 * (1 - settle)
+      x: rotation.x - Math.sign(dy) * spin * remaining,
+      y: rotation.y - Math.sign(dx) * spin * remaining * 0.78,
+      z: rotation.z
     };
 
     const sampleIndex = samples && Math.floor(progress * (samples.length - 1));
@@ -799,7 +798,6 @@ function animateRenderedDie(value, color, onReveal) {
         const hit = samples[++lastSample].impact;
         if (hit > 3) playSound(hit > 9 ? "bounce" : "land");
       }
-      position.y = clamp(base.y - sample.height * 32, margin, height - margin);
     } else [0.22, 0.43, 0.62, 0.79].forEach((mark) => {
       if (progress >= mark && !bounceMarks.has(mark)) {
         bounceMarks.add(mark);
@@ -807,7 +805,8 @@ function animateRenderedDie(value, color, onReveal) {
       }
     });
     context.clearRect(0, 0, width, height);
-    paintDie(context, position.x, position.y, 41 + Math.sin(progress * Math.PI) * 5, sample?.rotation || angles, color, sample?.height, angles);
+    const lift = sample?.height ?? Math.abs(Math.sin(progress * Math.PI * 5)) * remaining;
+    paintDie(context, position.x, position.y, size * (1 + lift * 0.09), sample?.rotation || angles, color, lift, angles);
 
     if (progress < 1) {
       animateRenderedDie.frame = requestAnimationFrame(frame);
@@ -850,19 +849,6 @@ function randomViewportPoint(width, height, margin, awayFrom, minDistance) {
     if (!awayFrom || distanceBetween(point, awayFrom) >= minDistance) return point;
   }
   return point;
-}
-
-function easeOutCubic(value) {
-  const clamped = clamp(value, 0, 1);
-  return 1 - Math.pow(1 - clamped, 3);
-}
-
-function cubicBezier(start, controlA, controlB, end, t) {
-  const oneMinus = 1 - t;
-  return {
-    x: oneMinus ** 3 * start.x + 3 * oneMinus ** 2 * t * controlA.x + 3 * oneMinus * t ** 2 * controlB.x + t ** 3 * end.x,
-    y: oneMinus ** 3 * start.y + 3 * oneMinus ** 2 * t * controlA.y + 3 * oneMinus * t ** 2 * controlB.y + t ** 3 * end.y
-  };
 }
 
 function settledRotationFor(value) {

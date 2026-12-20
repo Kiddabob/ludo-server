@@ -150,7 +150,9 @@ button {
 }
 
 .app-shell {
-  width: min(1440px, 100%);
+  --side: clamp(280px, 30svh, 780px);
+  --play-size: max(360px, calc(100svh - 266px));
+  width: min(100%, max(1200px, calc(var(--play-size) + 2 * var(--side) + 88px)));
   margin: 0 auto;
   padding: 24px;
 }
@@ -328,7 +330,7 @@ input:focus {
 
 .game-layout {
   display: grid;
-  grid-template-columns: minmax(250px, 320px) minmax(420px, 1fr) minmax(250px, 320px);
+  grid-template-columns: minmax(266px, 1fr) minmax(0, var(--play-size)) minmax(266px, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -503,7 +505,8 @@ input:focus {
   grid-template-columns: repeat(15, 1fr);
   grid-template-rows: repeat(15, 1fr);
   aspect-ratio: 1;
-  width: min(100%, max(360px, calc(100svh - 240px)));
+  width: min(100%, var(--play-size));
+  container-type: inline-size;
   margin: 0 auto;
   overflow: visible;
   border: 10px solid var(--board-border);
@@ -883,18 +886,18 @@ input:focus {
 
 .token {
   padding: 0;
-  --spread-x: calc((var(--stack-index) - ((var(--stack-count) - 1) / 2)) * 13px);
-  --spread-y: calc((var(--stack-index) - ((var(--stack-count) - 1) / 2)) * -7px);
+  --spread-x: calc((var(--stack-index) - ((var(--stack-count) - 1) / 2)) * 2cqi);
+  --spread-y: calc((var(--stack-index) - ((var(--stack-count) - 1) / 2)) * -1cqi);
   display: grid;
   place-items: center;
   grid-area: 1 / 1;
-  width: clamp(17px, 2.2vw, 28px);
-  height: clamp(17px, 2.2vw, 28px);
+  width: max(16px, 4.7cqi);
+  height: max(16px, 4.7cqi);
   border: 2px solid var(--token-ring, rgba(255, 255, 255, 0.85));
   border-radius: 999px;
   color: var(--token-ink, #ffffff);
   box-shadow: 0 6px 12px rgba(32, 33, 36, 0.22);
-  font-size: 0.65rem;
+  font-size: max(9px, 1.8cqi);
   font-weight: 900;
   pointer-events: auto;
   transform: translate(var(--spread-x), var(--spread-y));
@@ -1379,7 +1382,9 @@ input:focus {
 
 .setup-screen {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 420px);
+  max-width: 80rem;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 26.25rem);
   gap: 24px;
   align-items: center;
   min-height: calc(100vh - 48px);
@@ -1655,10 +1660,19 @@ input:focus {
   .token.movable, .landing-preview::before { animation: none; }
 }
 
+@media (min-width: 1600px) and (min-height: 1100px) {
+  :root { font-size: clamp(100%, 1.35svh, 180%); }
+  .panel, .seat { padding: 1rem; }
+  .seats { gap: 1rem; }
+  .icon-button { width: 3rem; height: 3rem; }
+  .dice-button { width: 4rem; height: 4rem; }
+  .app-shell { --play-size: calc(100svh - 130px - 7rem); }
+}
+
 @media (max-width: 1080px) {
   .game-layout { grid-template-columns: minmax(0, 1fr); }
   #gameShell:not([data-phase="lobby"]) .board-stage { order: -1; }
-  .board { width: min(100%, 720px, max(340px, calc(100svh - 250px))); }
+  .board { width: min(100%, max(300px, calc(100svh - 270px))); }
   .room-form { gap: 6px; align-items: center; }
   .icon-button { min-width: 44px; width: 44px; }
 }
@@ -1678,6 +1692,15 @@ input:focus {
   .seat { gap: 8px; }
   .game-layout { gap: 14px; }
   .turn-card { padding: 10px 12px; }
+}
+
+@media (max-width: 400px) {
+  .app-shell { padding: 8px; }
+  .top-bar { padding: 6px; margin-bottom: 8px; }
+  .room-form { gap: 3px; }
+  .room-form .icon-button { min-width: 40px; width: 40px; }
+  #leaveRoom { padding-inline: 10px; }
+  .turn-card { padding: 6px 10px; }
 }
 
 @media (max-height: 500px) and (min-width: 650px) {

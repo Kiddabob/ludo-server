@@ -50,7 +50,7 @@ export function draw(context, x, y, size, rotation, color, ink, height = 0) {
   if (renderer.getContext().isContextLost()) throw new Error("WebGL unavailable");
   if (previous !== color) {
     const base = new T.Color(color).lerp(new T.Color(0x344259), 0.04);
-    const pip = new T.Color(ink === "#ffffff" ? ink : "#0b172c");
+    const pip = new T.Color(ink);
     const shade = new T.Color();
     dots.forEach((weight, i) => {
       shade.lerpColors(pip, base, weight);
@@ -75,7 +75,7 @@ export function draw(context, x, y, size, rotation, color, ink, height = 0) {
   context.drawImage(renderer.domElement, x - radius, y - radius, radius * 2, radius * 2);
 }
 
-export function tumble(value) {
+export function tumble(value, dx = 1, dy = -0.6, spin = 6 * Math.PI) {
   const world = new World({ gravity: new Vec3(0, 0, -45) });
   world.defaultContactMaterial.restitution = 0.46;
   const body = new Body({ mass: 1, shape: new Box(new Vec3(1, 1, 1)), position: new Vec3(0, 0, 3) });
@@ -101,9 +101,12 @@ export function tumble(value) {
   const top = axes.reduce((a, b) => a.clone().applyQuaternion(end).z > b.clone().applyQuaternion(end).z ? a : b);
   const offset = new T.Quaternion().setFromUnitVectors(axes[faces.indexOf(value)], top);
   const level = new T.Quaternion().setFromUnitVectors(top.clone().applyQuaternion(end), up).multiply(end).multiply(offset);
+  // Roll backwards from the known landing pose. Screen Y points down.
+  const axis = new T.Vector3(dy, dx, 0).normalize();
   for (const [i, frame] of samples.entries()) {
     const settle = T.MathUtils.smoothstep(i, 150, 179);
-    frame.rotation.multiply(offset).slerp(level, settle);
+    const remaining = (1 - i / (samples.length - 1)) ** 1.45;
+    frame.rotation.setFromAxisAngle(axis, -spin * remaining).multiply(level);
     frame.height *= 1 - settle;
   }
   return samples;
