@@ -87,46 +87,54 @@ const special = new T.ShaderMaterial({
       vec3 gold = vec3(1.,.56,.085)*(.7+shine+.28*sin(9.*normal.x+4.*p.y));
       vec3 c, pip = vec3(.98);
       float alpha = 1.;
+      float brightness = dot(seat,vec3(.2126,.7152,.0722));
+      vec3 contrast = brightness < .18 ? vec3(.95) : vec3(.007);
       if (finish==0) {
         float vein = abs(sin(5.*p.x+2.5*p.y+7.*cloud));
-        c = vec3(.009,.01,.016)+.055*cloud*seat+.09*pow(cloud,5.);
+        c = mix(vec3(.009,.01,.016),seat,.54*smoothstep(.44,.92,cloud));
         c = mix(c,gold, max(1.-smoothstep(.03,.13,vein),border*(1.-smoothstep(.83,.86,edge))));
         pip = gold+.18;
       } else if (finish==1) {
         float mist = exp(-10.*abs(p.y-p.x*.5+cloud-.65));
-        c = vec3(.01,.006,.06)+vec3(.23,.04,.65)*cloud*cloud+seat*mist*.75;
+        c = mix(vec3(.01,.006,.06)+vec3(.12,.02,.36)*cloud*cloud,seat,
+                clamp(.64*cloud+mist*.6,0.,1.));
         vec3 cell = p*20.;
         float seed = hash(floor(cell));
         float star = 1.-smoothstep(.05,.29,length(fract(cell)-.5));
         c += step(.87,seed)*star*(1.4+sin(time*4.+seed*200.));
       } else if (finish==2) {
-        c = mix(vec3(.05,.33,.55),seat,.48)+.45*rim+.18*border;
+        c = seat*.94+.38*rim+.12*border;
         c += .35*pow(abs(sin(4.*p.y+2.*p.x+normal.x)),16.);
-        alpha = mix(1.,.53+.32*border,body);
+        alpha = mix(1.,.68+.3*border,body);
         pip = vec3(.8,.95,1.)+.12*grain;
       } else if (finish==3) {
-        c = vec3(.16,.014,.33)*(.6+.55*grain)+seat*.22*border+rim*.32;
+        c = mix(vec3(.16,.014,.33),seat,1.-smoothstep(.52,.75,edge))*(.65+.48*grain)+rim*.28;
         c = mix(c,gold,step(.79,edge)*(1.-step(.86,edge)));
         pip = gold+.19;
       } else if (finish==4) {
         vec3 neon = normalize(seat+vec3(.04,.12,.17));
-        c = vec3(.022,.032,.052)+.032*grain+neon*(.14*border+.48*step(.81,edge)*(1.-step(.84,edge)));
+        c = vec3(.022,.032,.052)+.032*grain+seat*.32*cloud+neon*.55*step(.61,edge)*(1.-step(.65,edge));
         pip = neon*2.+.28;
         c += neon*glow*.85;
       } else if (finish==5) {
         c = .52+.47*cos(3.4*p.x+2.8*p.y+3.*normal.y+time+vec3(0.,2.094,4.189));
-        c = mix(c,seat,.44*border);
+        c = mix(c,seat,.3+.58*smoothstep(.42,.77,edge));
         pip = vec3(.007,.01,.03);
       } else {
         float lava = abs(cloud-.64);
-        c = vec3(.027,.018,.02)*(.3+grain)+seat*.15*border;
-        c += vec3(1.,.045,.001)*exp(-lava*18.)+vec3(1.,.48,.02)*exp(-lava*85.);
+        c = vec3(.018)*(.3+grain)+seat*(.14+.3*grain);
+        c += (seat*1.55+vec3(.82,.05,.002))*exp(-lava*16.)+vec3(1.,.48,.02)*exp(-lava*78.);
         pip = vec3(1.,.88,.48);
       }
       c = c*light + (finish==3 ? .06 : .46)*shine + rim*.13;
+      // Keep a true-colour enamel band visible even on a face-on landing.
+      float band = smoothstep(.68,.71,edge)*(1.-smoothstep(.84,.87,edge));
+      c = mix(c,contrast,.84*band);
+      c = mix(c,seat,smoothstep(.7,.73,edge)*(1.-smoothstep(.81,.84,edge)));
+      alpha = mix(alpha,1.,band);
       // A narrow keyline keeps pips legible against highlights and transparent faces.
       vec3 line = finish==5 ? vec3(1.) : vec3(.006,.009,.02);
-      c = mix(mix(pip,line,smoothstep(.18,.4,body)),c,smoothstep(.56,.96,body));
+      c = mix(mix(pip,line,smoothstep(.08,.3,body)),c,smoothstep(.82,1.,body));
       gl_FragColor = vec4(c,alpha);
       #include <colorspace_fragment>
     }`
