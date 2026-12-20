@@ -9,30 +9,26 @@ export function createPawns(layer) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
   camera.position.z = 1000;
-  scene.add(new T.HemisphereLight(0xffffff, 0x9da4b8, 1.45));
-  for (const [x, y, z, power] of [[-3, 5, 3, 2.25], [3, 3, -2, 3.6], [2, -1, 3, .43]]) {
+  scene.add(new T.HemisphereLight(0xffffff, 0xabb6ca, 1.42));
+  for (const [x, y, z, power] of [[-4, 6, 5, 2.45], [3, 3, -2, 1.1], [2, -1, 3, .35]]) {
     const light = new T.DirectionalLight(0xffffff, power);
     light.position.set(x, y, z);
     scene.add(light);
   }
 
   const profile = [
-    [0, 0], [.42, 0], [.47, .02], [.49, .065], [.49, .11], [.47, .15],
-    [.41, .185], [.405, .21], [.425, .23], [.41, .255], [.36, .28],
-    [.30, .34], [.24, .44], [.195, .56], [.175, .68], [.185, .72],
-    [.238, .745], [.245, .775], [.225, .8], [.165, .82], [0, .84]
+    [0, 0], [.44, 0], [.49, .025], [.5, .06], [.5, .13],
+    [.49, .16], [.46, .185], [.42, .19], [.39, .18], [.375, .145],
+    [.36, .138], [.33, .15], [.30, .195], [.25, .241], [.18, .277],
+    [.10, .3], [0, .31]
   ];
   const body = new T.LatheGeometry(profile.map(([x, y]) => new T.Vector2(x, y)), 48);
-  const head = new T.SphereGeometry(.347, 40, 28);
   const pieces = [];
   let targets = [];
   let frame = 0;
   function piece() {
-    const material = new T.MeshPhongMaterial({ specular: 0xeeeeee, shininess: 38 });
-    const pawn = new T.Group();
-    const ball = new T.Mesh(head, material);
-    ball.position.y = 1.07;
-    pawn.add(new T.Mesh(body, material), ball);
+    const material = new T.MeshPhongMaterial({ specular: 0x454545, shininess: 12 });
+    const pawn = new T.Mesh(body, material);
     scene.add(pawn);
     return pawn;
   }
@@ -57,11 +53,15 @@ export function createPawns(layer) {
       const progress = animation?.effect.getComputedTiming().progress || 0;
       const lift = Math.sin(progress * Math.PI);
       const size = box.width * (button.parentElement.childElementCount > 1 ? .79 : 1.04);
+      const x = box.left + box.width / 2 - rect.left;
       const y = box.top + box.height / 2 - rect.top;
+      const dx = x - pawn.position.x;
+      const dy = y - (pawn.userData.y ?? y);
+      pawn.userData.y = y;
+      const tilt = .18 * lift / Math.max(1, Math.hypot(dx, dy));
       pawn.scale.setScalar(size);
-      pawn.rotation.set(.49, 0, .19 * Math.sin(progress * Math.PI * 2));
-      pawn.position.set(box.left + box.width / 2 - rect.left,
-        rect.height - y - size * (.51 - lift * .35), y * .25 + lift * 100);
+      pawn.rotation.set(Math.PI / 2 - .18 + dy * tilt, dx * tilt, 0, "YXZ");
+      pawn.position.set(x, rect.height - y + size * (lift * .28 - .02), y * .25 + lift * 100);
       moving ||= Boolean(animation);
     });
     renderer.render(scene, camera);
@@ -79,7 +79,7 @@ export function createPawns(layer) {
     while (pieces.length < targets.length) pieces.push(piece());
     pieces.forEach((pawn, i) => {
       pawn.visible = i < targets.length;
-      if (pawn.visible) pawn.children[0].material.color.set(targets[i].dataset.colour);
+      if (pawn.visible) pawn.material.color.set(targets[i].dataset.colour);
     });
     schedule();
   };

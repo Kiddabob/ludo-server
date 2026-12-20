@@ -894,10 +894,14 @@ input:focus {
 .in-3d .token::before {
   content: "";
   position: absolute;
-  inset: 79% -4% -20%;
+  inset: calc(-1% - 2px) calc(-3% - 2px) calc(-4% - 2px);
   border-radius: 50%;
-  background: #0005;
-  filter: blur(.3cqi);
+  background: #0006;
+  box-shadow: 0 0 0 max(1.5px, .25cqi) var(--token-ring), 0 .35cqi .45cqi #0005;
+}
+
+.in-3d .token:not(:only-child)::before {
+  inset: calc(11% - 1.6px) calc(10% - 1.6px) calc(8% - 1.6px);
 }
 
 .token-stack {
