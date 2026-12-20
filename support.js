@@ -1,23 +1,42 @@
-const { Pool } = require("pg");
+const { createHash, createHmac } = require("node:crypto");
 const Stripe = require("stripe");
-const { DATABASE_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID } = process.env;
-const pool = DATABASE_URL && new Pool({ connectionString: DATABASE_URL, max: 4, connectionTimeoutMillis: 5000 });
+const { LUDO_BRIDGE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID } = process.env;
 const stripe = STRIPE_SECRET_KEY && new Stripe(STRIPE_SECRET_KEY);
-const enabled = Boolean(pool && stripe && STRIPE_WEBHOOK_SECRET && STRIPE_PRICE_ID);
+const configured = Boolean(LUDO_BRIDGE_KEY?.length >= 32 && stripe && STRIPE_WEBHOOK_SECRET && STRIPE_PRICE_ID);
+const enabled = configured && process.env.LUDO_CHECKOUT_ENABLED === "true";
 
-async function unlocked(sub) {
-  if (!pool) return false;
-  const result = await pool.query("SELECT 1 FROM ludo_supporters WHERE google_sub=$1", [sub]);
-  return result.rowCount > 0;
+function accountHash(sub) {
+  return createHash("sha256").update("kiddabob-ludo:" + sub).digest("hex");
 }
 
-async function fulfill(session, price, db) {
+async function bridge(data) {
+  const body = JSON.stringify(data);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac("sha256", LUDO_BRIDGE_KEY).update(timestamp + "." + body).digest("hex");
+  const response = await fetch("https://kiddabob.co.uk/ludo-support.php", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+    headers: { "Content-Type": "application/json", "X-Ludo-Time": String(timestamp), "X-Ludo-Signature": signature },
+    body
+  });
+  if (!response.ok) throw new Error("Supporter storage unavailable");
+  const { unlocked } = await response.json();
+  if (typeof unlocked !== "boolean") throw new Error("Invalid supporter response");
+  return unlocked;
+}
+
+async function unlocked(sub) {
+  if (!LUDO_BRIDGE_KEY) return false;
+  return bridge({ action: "check", account: accountHash(sub) });
+}
+
+async function fulfill(session, price, save = bridge) {
   if (session.metadata?.product !== "ludo-dice" || session.mode !== "payment" ||
       session.payment_status !== "paid" || !(session.amount_total > 0) ||
-      !session.client_reference_id || session.line_items?.data[0]?.price?.id !== price) return false;
-  await db.query(`INSERT INTO ludo_supporters (google_sub, checkout_id, amount, currency)
-    VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-    [session.client_reference_id, session.id, session.amount_total, session.currency]);
+      session.currency !== "gbp" || !/^[a-f0-9]{64}$/.test(session.client_reference_id) ||
+      session.line_items?.data.length !== 1 || session.line_items.data[0]?.price?.id !== price) return false;
+  const saved = await save({ action: "grant", account: session.client_reference_id,
+    checkout: session.id, amount: session.amount_total, currency: session.currency });
+  if (!saved) throw new Error("Unlock not confirmed");
   return true;
 }
 
@@ -26,7 +45,7 @@ async function support(request, response, path, user, origin) {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(data));
   };
-  if (!enabled || request.method !== "POST") return done(404);
+  if (!configured || request.method !== "POST") return done(404);
   try {
     if (path === "/api/stripe/webhook") {
       const chunks = [];
@@ -43,16 +62,16 @@ async function support(request, response, path, user, origin) {
       if (["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type)
           && event.data.object.metadata?.product === "ludo-dice") {
         const session = await stripe.checkout.sessions.retrieve(event.data.object.id, { expand: ["line_items"] });
-        await fulfill(session, STRIPE_PRICE_ID, pool);
+        if (session.payment_status === "paid" && !await fulfill(session, STRIPE_PRICE_ID)) return done(503);
       }
       return done(200);
     }
-    if (!user || request.headers.origin !== origin) return done(403);
+    if (!enabled || !user || request.headers.origin !== origin) return done(403);
     if (user.owner || await unlocked(user.sub)) return done(409);
     const price = await stripe.prices.retrieve(STRIPE_PRICE_ID);
-    if (!price.custom_unit_amount || !price.active || price.type !== "one_time") return done(503);
+    if (!price.custom_unit_amount || !price.active || price.currency !== "gbp" || price.type !== "one_time") return done(503);
     const session = await stripe.checkout.sessions.create({
-      mode: "payment", client_reference_id: user.sub, metadata: { product: "ludo-dice" },
+      mode: "payment", client_reference_id: accountHash(user.sub), metadata: { product: "ludo-dice" },
       line_items: [{ price: price.id, quantity: 1 }],
       success_url: origin + "/?support=received", cancel_url: origin + "/"
     });

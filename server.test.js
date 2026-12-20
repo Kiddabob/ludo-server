@@ -15,17 +15,18 @@ after(() => server.close());
 test("supporter access requires a paid Ludo Checkout session for the configured price", async () => {
   const { fulfill } = require("./support");
   const session = { metadata: { product: "ludo-dice" }, id: "cs_test", mode: "payment",
-    client_reference_id: "account", amount_total: 250, currency: "gbp", payment_status: "paid",
+    client_reference_id: "a".repeat(64), amount_total: 250, currency: "gbp", payment_status: "paid",
     line_items: { data: [{ price: { id: "price_test" } }] } };
   const writes = [];
-  const db = { query: (sql, values) => writes.push(values) };
+  const db = values => writes.push(values);
   for (const change of [{ payment_status: "unpaid" }, { amount_total: 0 }, { client_reference_id: null },
-    { metadata: {} }, { line_items: { data: [] } }]) {
+    { metadata: {} }, { currency: "usd" }, { client_reference_id: "invalid" }, { line_items: { data: [] } }]) {
     assert.equal(await fulfill({ ...session, ...change }, "price_test", db), false);
   }
   assert.equal(await fulfill(session, "price_other", db), false);
   assert.equal(await fulfill(session, "price_test", db), true);
-  assert.deepEqual(writes, [["account", "cs_test", 250, "gbp"]]);
+  assert.deepEqual(writes, [{ action: "grant", account: "a".repeat(64), checkout: "cs_test", amount: 250, currency: "gbp" }]);
+  await assert.rejects(fulfill(session, "price_test", () => false), /not confirmed/);
 });
 
 test("Google login checks origin, keeps identity private and signs out", async t => {
