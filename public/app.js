@@ -116,10 +116,8 @@ let reconnectTimer;
 let connectionToken = 0;
 let shouldReconnect = false;
 let lastTurnSignature = "";
-let lastDice = null;
-let lastRollId = 0;
-let diceAnimationActive = false;
-let diceRevealTimer;
+let pendingRoll = null;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let diceClearTimer;
 let previousState = null;
 let selectedColourId = "red";
@@ -215,48 +213,63 @@ function createBoard() {
   board.appendChild(tokenLayer);
 }
 
-function connect(room) {
+function connect(room, host = false) {
   disconnect(false);
-
-  currentRoom = cleanRoomCode(room) || randomRoomCode();
+  currentRoom = cleanRoomCode(room);
   playerName = cleanPlayerName(setupNameInput.value);
-  playerNameDisplay.textContent = playerName;
   setupRoomCodeInput.value = currentRoom;
-  setupScreen.classList.add("hidden");
-  gameShell.classList.remove("hidden");
-  statusChip.textContent = "Connecting";
+  statusChip.textContent = state ? "Reconnecting" : "Connecting";
   shouldReconnect = true;
+  if (!state) {
+    showToast("Connecting...");
+    hostRoomButton.disabled = true;
+    joinRoomButton.disabled = true;
+  }
 
   const token = connectionToken;
   socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}?room=${encodeURIComponent(currentRoom)}`);
-
   socket.addEventListener("open", () => {
     if (token !== connectionToken) return;
-    statusChip.textContent = "Online";
-    send({
-      type: "join",
-      name: playerName,
-      sessionId,
-      seat: selectedSeatIndex(),
-      color: selectedColour()
-    });
+    send({ type: "join", host, name: playerName, sessionId,
+      seat: selectedSeatIndex(), color: selectedColour() });
   });
 
+  let joined = false;
   socket.addEventListener("message", (event) => {
     if (token !== connectionToken) return;
     const message = JSON.parse(event.data);
-    if (message.clientId) clientId = message.clientId;
-    if (message.state) {
-      previousState = state ? structuredClone(state) : null;
-      state = message.state;
-      render();
+    if (message.type === "error") {
+      if (!joined) disconnect();
+      showToast(message.message);
+      return;
     }
+    if (message.clientId) clientId = message.clientId;
+    if (!message.state) return;
+    if (!joined) {
+      joined = true;
+      statusChip.textContent = "Online";
+      toast.classList.remove("show");
+      setupScreen.classList.add("hidden");
+      gameShell.classList.remove("hidden");
+      playerNameDisplay.textContent = message.state.seats.find((seat) => seat.clientId === clientId).label;
+      applyState(message.state);
+      return;
+    }
+    receiveState(message.state);
   });
 
-  socket.addEventListener("close", () => {
+  socket.addEventListener("close", (event) => {
     if (token !== connectionToken || !shouldReconnect) return;
+    if (event.code === 4001 || !state) {
+      disconnect();
+      showToast(event.code === 4001 ? "Room opened in another tab" : "Connection failed. Please try again.");
+      return;
+    }
+    stopDie();
     statusChip.textContent = "Reconnecting";
-    clearTimeout(reconnectTimer);
+    rollButton.disabled = true;
+    startButton.disabled = true;
+    resetButton.disabled = true;
     reconnectTimer = setTimeout(() => connect(currentRoom), 1400);
   });
 }
@@ -265,11 +278,12 @@ function disconnect(returnToSetup = true) {
   shouldReconnect = false;
   clearTimeout(reconnectTimer);
   connectionToken += 1;
+  stopDie();
 
   if (socket) {
-    const closingSocket = socket;
+    if (returnToSetup) socket.close(4000, "Leave room");
+    else socket.close();
     socket = null;
-    closingSocket.close();
   }
 
   if (returnToSetup) {
@@ -277,9 +291,49 @@ function disconnect(returnToSetup = true) {
     gameShell.classList.add("hidden");
     statusChip.textContent = "Offline";
     state = null;
+    previousState = null;
     clientId = null;
     celebratedWinner = null;
+    lastTurnSignature = "";
+    document.body.classList.remove("is-my-turn");
+    toast.classList.remove("show");
+    celebration.replaceChildren();
+    tokenLayer.replaceChildren();
+    hostRoomButton.disabled = false;
+    renderColourPicker();
+    loadRoomPreview();
   }
+}
+
+function applyState(next) {
+  previousState = state;
+  state = next;
+  render();
+}
+
+function receiveState(next) {
+  const roll = next.lastRoll;
+  if (!roll || next.phase !== "playing" || document.hidden) stopDie();
+  if (pendingRoll && roll.id === pendingRoll.rollId) {
+    pendingRoll = next;
+    return;
+  }
+  if (!roll || next.rollId === state.rollId || reducedMotion.matches || document.hidden) {
+    applyState(next);
+    return;
+  }
+
+  // Keep moves, turn changes and the activity log together until the die settles.
+  stopDie();
+  pendingRoll = next;
+  diceValue.dataset.value = 0;
+  diceValue.textContent = "Rolling";
+  turnHint.textContent = `${seatLabel(roll.playerId)} is rolling...`;
+  animateRenderedDie(roll.value, () => {
+    const result = pendingRoll;
+    pendingRoll = null;
+    applyState(result);
+  });
 }
 
 function send(payload) {
@@ -344,7 +398,7 @@ function playerBoardInkVar(playerId) {
 }
 
 function amHost() {
-  return state?.seats?.some((seat) => seat.clientId === clientId && seat.sessionId === state.hostSessionId);
+  return state.seats.some((seat) => seat.clientId === clientId && seat.isHost);
 }
 
 function renderRuleSettings() {
@@ -410,7 +464,7 @@ function relativeLuminance(color) {
 }
 
 function contrastTextFor(color) {
-  return relativeLuminance(color) < 0.46 ? "#ffffff" : "#10233f";
+  return relativeLuminance(color) < 0.179 ? "#ffffff" : "#000000";
 }
 
 function ringColorFor(color) {
@@ -443,15 +497,17 @@ function hslToHex(h, s, l) {
 }
 
 function renderColourPicker() {
-  const humanSeats = new Set((roomPreviewState?.seats || [])
-    .map((seat, index) => seat.type === "human" ? index : null)
-    .filter((index) => index !== null));
+  const available = defaultPalette.filter((item) => !colourTooClose(item.color));
+  const full = roomPreviewState?.seats.every((seat) => seat.type === "human");
+  if (available.length && !available.some((item) => item.id === selectedColourId)) {
+    selectedColourId = available[0].id;
+  }
 
   colourSwatches.innerHTML = defaultPalette.map((item) => {
-    const disabled = humanSeats.has(item.seat);
+    const disabled = !available.includes(item);
     const selected = !useCustomColourInput.checked && selectedColourId === item.id;
     return `
-      <button class="colour-swatch ${selected ? "selected" : ""}" type="button" data-colour="${item.id}" ${disabled ? "disabled" : ""}>
+      <button class="colour-swatch ${selected ? "selected" : ""}" type="button" aria-pressed="${selected}" data-colour="${item.id}" ${disabled ? "disabled" : ""}>
         <span style="background:${item.color}"></span>
         ${item.label}
       </button>
@@ -471,67 +527,45 @@ function renderColourPicker() {
   const customConflict = useCustomColourInput.checked && colourTooClose(custom);
   customColourPreview.style.background = custom;
   customColourPreview.style.setProperty("--preview-ring", ringColorFor(custom));
-  colourStatus.textContent = customConflict
-    ? "Custom colour too close"
-    : useCustomColourInput.checked
-      ? "Custom colour selected"
-      : `${defaultPalette.find((item) => item.id === selectedColourId)?.label || "Red"} selected`;
-  joinRoomButton.disabled = customConflict || (!useCustomColourInput.checked && humanSeats.has(selectedSeatIndex()));
+  const conflict = customConflict || (!useCustomColourInput.checked && !available.length);
+  colourStatus.textContent = full ? "Room full" : conflict ? "Choose another colour" :
+    `${useCustomColourInput.checked ? colourNameFor(custom) : defaultPalette.find((item) => item.id === selectedColourId).label} selected`;
+  joinRoomButton.disabled = Boolean(socket || full || conflict);
 }
 
 async function loadRoomPreview() {
   const code = cleanRoomCode(setupRoomCodeInput.value);
-  if (!code) {
-    roomPreviewState = null;
-    renderColourPicker();
-    return;
+  let preview = null;
+  if (code) {
+    try {
+      const response = await fetch(`/api/room/${encodeURIComponent(code)}`);
+      if (response.ok) preview = await response.json();
+    } catch {
+      // Joining will check availability again if the preview could not load.
+    }
   }
-
-  try {
-    const response = await fetch(`/api/room/${encodeURIComponent(code)}`);
-    roomPreviewState = response.ok ? await response.json() : null;
-  } catch {
-    roomPreviewState = null;
-  }
+  if (socket || code !== cleanRoomCode(setupRoomCodeInput.value)) return;
+  roomPreviewState = preview;
   renderColourPicker();
 }
 
 function renderSeats() {
-  const amSeated = state.seats.some((seat) => seat.clientId === clientId);
   seatsEl.innerHTML = state.seats.map((seat, index) => {
     const player = state.players[index];
     const mine = seat.clientId === clientId;
-    const isHost = seat.sessionId && seat.sessionId === state.hostSessionId;
-    const seatStatus = seat.type === "ai" ? "AI" : isHost ? "Host" : "Player";
+    const seatStatus = seat.type === "ai" ? "AI" : seat.isHost ? "Host" : "Player";
     const tokensHome = state.tokens[player.id].filter((position) => position === HOME_FINISH).length;
     return `
       <article class="seat ${index === state.turn && state.phase === "playing" ? "active" : ""}">
         <div class="seat-dot" style="background:${playerColorVar(player.id)}; --seat-ring:${playerRingVar(player.id)}"></div>
         <div>
           <strong>${escapeHtml(seat.label)}</strong>
-          <span>${mine ? `You (${seatStatus})` : seat.disconnected ? "Reconnecting" : seatStatus}</span>
           <small>${tokensHome}/4 home</small>
         </div>
-        <button type="button" data-seat="${index}" ${seat.type === "human" || amSeated ? "disabled" : ""}>${seat.type === "ai" ? amSeated ? "AI" : "Open" : seatStatus}</button>
+        <span class="seat-role">${seat.disconnected ? "Rejoining" : mine ? "You / " + seatStatus : seatStatus}</span>
       </article>
     `;
   }).join("");
-
-  seatsEl.querySelectorAll("button").forEach((button) => {
-    button.addEventListener("click", () => {
-      const index = Number(button.dataset.seat);
-      const seat = state.seats[index];
-      if (seat.type === "human" && seat.clientId !== clientId) return;
-      send({
-        type: "setSeat",
-        seat: index,
-        seatType: seat.type === "ai" ? "human" : "ai",
-        name: playerName,
-        sessionId,
-        color: selectedColour()
-      });
-    });
-  });
 }
 
 function renderTokens() {
@@ -571,6 +605,11 @@ function renderTokens() {
       token.textContent = item.token + 1;
       token.type = "button";
       token.disabled = !item.movable;
+      token.setAttribute("aria-label", seatLabel(item.player.id) + " token " + (item.token + 1));
+      if (!item.movable) {
+        stack.appendChild(token);
+        return;
+      }
       token.addEventListener("pointerenter", () => showLandingPreview(movable.get(token.dataset.tokenId)));
       token.addEventListener("pointerleave", clearLandingPreview);
       token.addEventListener("focus", () => showLandingPreview(movable.get(token.dataset.tokenId)));
@@ -581,7 +620,7 @@ function renderTokens() {
     tokenLayer.appendChild(stack);
   }
 
-  animateMovedTokens(previousRects);
+  if (!reducedMotion.matches && state.phase !== "lobby") animateMovedTokens(previousRects);
 }
 
 function renderControls() {
@@ -590,7 +629,7 @@ function renderControls() {
   const isMyTurn = seat?.type === "human" && seat.clientId === clientId;
   const moves = availableMoves();
   const turnSignature = `${state.phase}-${state.turn}-${state.canRoll}-${state.dice}-${clientId}`;
-  if (isMyTurn && turnSignature !== lastTurnSignature) {
+  if (state.phase === "playing" && isMyTurn && turnSignature !== lastTurnSignature) {
     showToast(state.canRoll ? "Your turn to roll" : "Choose a highlighted token");
   }
   lastTurnSignature = turnSignature;
@@ -604,7 +643,7 @@ function renderControls() {
   turnHint.textContent = state.winner
     ? "Match complete. Reset the room to play again."
     : state.phase === "lobby"
-      ? "Take a seat, invite friends, or start with AI players."
+      ? amHost() ? "Invite friends or start with AI players." : "Waiting for the host to start."
       : isMyTurn && state.canRoll
         ? "Your turn. Roll the dice."
         : isMyTurn && moves.length
@@ -612,7 +651,15 @@ function renderControls() {
           : seat?.type === "ai"
             ? "AI is thinking..."
             : "Waiting for the current player.";
-  renderDice(state.dice);
+  const result = state.dice || (diceRollCanvas.classList.contains("show") ? state.lastRoll?.value : null);
+  diceValue.dataset.value = result || 0;
+  diceValue.textContent = result || "Roll";
+  gameShell.dataset.phase = state.phase;
+  startButton.hidden = !amHost() || state.phase === "playing";
+  startButton.textContent = state.winner ? "Play again" : "Start";
+  resetButton.hidden = !amHost() || state.phase === "lobby";
+  launchAssistRule.closest("label").hidden = state.phase !== "lobby";
+  resetButton.disabled = false;
   rollButton.disabled = !(state.phase === "playing" && isMyTurn);
   rollButton.classList.toggle("waiting-move", Boolean(isMyTurn && !state.canRoll));
   startButton.disabled = state.phase === "playing";
@@ -630,7 +677,7 @@ function renderLog() {
     const detail = activityDetail(item);
     return `
       <li class="log-item log-${detail.type} ${index === 0 ? "latest" : ""}" style="--log-accent:${detail.color}">
-        <span class="log-mark">${activityBadge(detail)}</span>
+        <span class="log-mark" aria-hidden="true">${activityBadge(detail)}</span>
         <span>${escapeHtml(item)}</span>
       </li>
     `;
@@ -681,46 +728,17 @@ function seatLabel(playerId) {
   return state.seats[index]?.label || playerId;
 }
 
-function renderDice(value) {
-  const roll = state.lastRoll;
-  if (roll?.id && roll.id !== lastRollId) {
-    lastRollId = roll.id;
-    clearTimeout(diceRevealTimer);
-    clearTimeout(diceClearTimer);
-    diceAnimationActive = true;
-    rollButton.classList.add("rolled");
-    diceValue.dataset.value = 0;
-    diceValue.textContent = "Rolling";
-    animateRenderedDie(roll.value, () => {
-      diceValue.dataset.value = roll.value;
-      diceValue.textContent = roll.value;
-    }, () => {
-      diceAnimationActive = false;
-      if (!state?.dice) {
-        diceValue.dataset.value = 0;
-        diceValue.textContent = "Roll";
-      }
-    });
-    setTimeout(() => rollButton.classList.remove("rolled"), 1650);
-  } else if (!value && !diceAnimationActive) {
-    clearTimeout(diceRevealTimer);
-    clearTimeout(diceClearTimer);
-    diceRollCanvas.classList.remove("show", "landed");
-    const context = diceRollCanvas.getContext("2d");
-    context?.clearRect(0, 0, diceRollCanvas.width, diceRollCanvas.height);
-    diceValue.dataset.value = 0;
-    diceValue.textContent = "Roll";
-  } else if (diceValue.textContent !== "Rolling") {
-    diceValue.dataset.value = value;
-    diceValue.textContent = value;
-  }
-  lastDice = value;
+function stopDie() {
+  pendingRoll = null;
+  cancelAnimationFrame(animateRenderedDie.frame);
+  clearTimeout(diceClearTimer);
+  diceRollCanvas.classList.remove("show", "landed");
 }
 
-function animateRenderedDie(value, onReveal, onComplete) {
+function animateRenderedDie(value, onReveal) {
   const context = diceRollCanvas.getContext("2d");
-  if (!context) return;
-  const scale = window.devicePixelRatio || 1;
+  if (!context) return onReveal();
+  const scale = Math.min(2, window.devicePixelRatio || 1);
   const width = window.innerWidth;
   const height = window.innerHeight;
   diceRollCanvas.width = Math.round(width * scale);
@@ -746,7 +764,7 @@ function animateRenderedDie(value, onReveal, onComplete) {
   const sideDrift = (Math.random() > 0.5 ? 1 : -1) * Math.min(150, width * (0.08 + Math.random() * 0.06));
   const startedAt = performance.now();
   const bounceMarks = new Set();
-  let revealed = false;
+
 
   cancelAnimationFrame(animateRenderedDie.frame);
   function frame(now) {
@@ -775,23 +793,21 @@ function animateRenderedDie(value, onReveal, onComplete) {
         playSound(mark > 0.7 ? "land" : "bounce");
       }
     });
-    if (!revealed && progress >= 0.86) {
-      revealed = true;
-      onReveal?.();
-    }
-
     context.clearRect(0, 0, width, height);
     drawDie(context, position.x, position.y, 35 + Math.sin(progress * Math.PI) * 7, angles);
 
     if (progress < 1) {
       animateRenderedDie.frame = requestAnimationFrame(frame);
     } else {
-      if (!revealed) onReveal?.();
+      onReveal();
       diceRollCanvas.classList.add("landed");
       diceClearTimer = setTimeout(() => {
         diceRollCanvas.classList.remove("show", "landed");
         context.clearRect(0, 0, width, height);
-        onComplete?.();
+        if (!state?.dice) {
+          diceValue.dataset.value = 0;
+          diceValue.textContent = "Roll";
+        }
       }, 2300);
     }
   }
@@ -1153,10 +1169,8 @@ function animateMovedTokens(previousRects) {
 }
 
 function placeOverlayItem(item, cell) {
-  item.style.left = `${cell.offsetLeft}px`;
-  item.style.top = `${cell.offsetTop}px`;
-  item.style.width = `${cell.offsetWidth}px`;
-  item.style.height = `${cell.offsetHeight}px`;
+  item.style.gridRow = cell.style.gridRow;
+  item.style.gridColumn = cell.style.gridColumn;
 }
 
 function movementPathFor(tokenId, finalRect) {
@@ -1189,6 +1203,7 @@ function showToast(message) {
 }
 
 function renderCelebration() {
+  if (!state.winner) celebratedWinner = null;
   if (!state.winner || celebratedWinner === state.winner) return;
   celebratedWinner = state.winner;
   celebration.innerHTML = "";
@@ -1272,7 +1287,7 @@ hostRoomButton.addEventListener("click", () => {
   setupRoomCodeInput.value = randomRoomCode();
   roomPreviewState = null;
   renderColourPicker();
-  connect(setupRoomCodeInput.value);
+  connect(setupRoomCodeInput.value, true);
 });
 
 leaveRoomButton.addEventListener("click", () => {
@@ -1296,6 +1311,8 @@ launchAssistRule.addEventListener("change", () => {
 });
 
 setupRoomCodeInput.addEventListener("input", () => {
+  roomPreviewState = null;
+  renderColourPicker();
   clearTimeout(roomPreviewTimer);
   roomPreviewTimer = setTimeout(loadRoomPreview, 280);
 });
@@ -1324,9 +1341,12 @@ startButton.addEventListener("click", () => {
   ensureAudio();
   send({ type: "start" });
 });
-resetButton.addEventListener("click", () => send({ type: "reset" }));
+resetButton.addEventListener("click", () => {
+  if (state.winner || confirm("End this match and return everyone to the lobby?")) send({ type: "reset" });
+});
 rollButton.addEventListener("click", () => {
   ensureAudio();
+  if (pendingRoll) return;
   if (state && !state.canRoll) {
     showToast("Choose a highlighted token first");
     return;
@@ -1338,6 +1358,9 @@ document.addEventListener("pointerdown", ensureAudio, { once: true });
 document.addEventListener("keydown", ensureAudio, { once: true });
 
 createBoard();
+document.fonts.load('1em "Material Symbols Rounded"').then((fonts) => {
+  if (fonts.length) document.documentElement.classList.add("icons-loaded");
+}).catch(() => {}); // Keep the local symbols when the font is unavailable.
 applyTheme(localStorage.getItem("ludoTheme") || "light");
 applyMotion(localStorage.getItem("ludoMotion") === "on");
 setSoundEnabled(soundEnabled);

@@ -1,0 +1,76 @@
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { WebSocket } = require("ws");
+const { server } = require("./server");
+
+let url;
+before(async () => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  url = "http://127.0.0.1:" + server.address().port;
+});
+after(() => server.close());
+
+async function join(t, code, name, host = false, color = "#4285f4") {
+  const socket = new WebSocket(url.replace("http:", "ws:") + "/?room=" + code);
+  t.after(() => socket.close(4000));
+  const next = async () => JSON.parse((await once(socket, "message"))[0]);
+  await next();
+  const send = (type, data) => socket.send(JSON.stringify({ type, ...data }));
+  send("join", { name, host, sessionId: "session-" + name, color });
+  const reply = await next();
+  return { socket, next, send, reply };
+}
+
+test("host controls, reconnect, reset and handover", { timeout: 5000 }, async (t) => {
+  const host = await join(t, "TABLE", "A", true, "#000000");
+  const player = await join(t, "TABLE", "B");
+  const seats = player.reply.state.seats;
+  assert.equal(seats[0].isHost, true);
+  assert(!JSON.stringify(player.reply).includes("session-"));
+  const preview = await (await fetch(url + "/api/room/TABLE")).json();
+  assert.deepEqual(Object.keys(preview.seats[0]).sort(), ["color", "type"]);
+  player.send("start");
+  player.send("reset");
+  player.socket.close();
+  const held = await host.next();
+  assert.equal(held.state.phase, "lobby");
+  assert(held.state.seats[1].disconnected);
+  const back = await join(t, "TABLE", "B");
+  assert.equal(back.reply.state.seats.filter(s => s.type === "human").length, 2);
+  host.send("settings", { launchAssist: true });
+  assert((await host.next()).state.settings.launchAssist);
+  host.send("start");
+  assert.equal((await host.next()).state.phase, "playing");
+  host.send("reset");
+  const reset = (await host.next()).state;
+  assert.equal(reset.phase, "lobby");
+  assert(reset.settings.launchAssist);
+  assert.deepEqual(reset.seats, back.reply.state.seats);
+  const handover = new Promise(resolve => {
+    back.socket.on("message", data => {
+      const { state } = JSON.parse(data);
+      if (state.seats[0].type === "ai") resolve(state);
+    });
+  });
+  host.socket.close(4000);
+  assert((await handover).seats[1].isHost);
+});
+
+test("a preview or join cannot create an unknown room", async (t) => {
+  assert.equal((await fetch(url + "/api/room/MISSING")).status, 404);
+  assert.match((await join(t, "MISSING", "B")).reply.message, /not found/);
+});
+
+test("an AI roll has time to land before the next action", { timeout: 5500 }, async (t) => {
+  const host = await join(t, "TIMING", "A", true);
+  host.send("start");
+  await host.next();
+  const roll = (await host.next()).state;
+  assert.equal(roll.rollId, 1);
+  let early = false;
+  host.socket.once("message", () => { early = true; });
+  await new Promise(resolve => setTimeout(resolve, 1750));
+  assert.equal(early, false);
+});

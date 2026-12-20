@@ -4,7 +4,8 @@
   "description": "Online multiplayer Ludo with AI seat fill-ins and a Material Expressive inspired UI.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "keywords": [
     "ludo",
@@ -13,5 +14,8 @@
     "game"
   ],
   "author": "",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "ws": "8.23.3"
+  }
 }

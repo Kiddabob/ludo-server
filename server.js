@@ -2,12 +2,14 @@ const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const { WebSocket, WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const rooms = new Map();
 const RECONNECT_GRACE_MS = 15000;
 const AI_TURN_DELAY_MS = 1100;
+const ROLL_DELAY_MS = 2100;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -70,22 +72,17 @@ function createGame(roomCode) {
   };
 }
 
-function roomFor(code) {
-  const roomCode = (code || "PLAY").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "PLAY";
-  if (!rooms.has(roomCode)) {
-    rooms.set(roomCode, { game: createGame(roomCode), clients: new Map(), disconnectTimers: new Map() });
-  }
-  return rooms.get(roomCode);
-}
-
-function publicState(game) {
+function publicState({ hostSessionId, seats, ...game }) {
   const dynamicPlayers = players.map((player, index) => ({
     ...player,
-    color: game.seats[index]?.color || player.color
+    color: seats[index].color
   }));
 
   return {
     ...game,
+    seats: seats.map(({ sessionId, ...seat }) => ({
+      ...seat, isHost: Boolean(sessionId && sessionId === hostSessionId)
+    })),
     players: dynamicPlayers,
     safeSquares: Array.from(safeSquares)
   };
@@ -148,7 +145,7 @@ function refreshAiSeatColors(game) {
 }
 
 function preferredSeatIndex(game, message, sessionId) {
-  const existingSeatIndex = game.seats.findIndex((seat) => seat.clientId === message.clientId || (sessionId && seat.sessionId === sessionId));
+  const existingSeatIndex = game.seats.findIndex((seat) => seat.sessionId === sessionId);
   if (existingSeatIndex >= 0) return existingSeatIndex;
 
   const hasRequestedSeat = message.seat !== null && message.seat !== undefined && message.seat !== "";
@@ -286,14 +283,25 @@ function moveToken(game, clientId, token) {
   nextTurn(game, game.dice === 6 || captures > 0 || finished);
 }
 
+function scheduleAi(room, justRolled = false) {
+  const { game } = room;
+  if (!room.clients.size || game.phase !== "playing" || currentSeat(game).type !== "ai") {
+    clearTimeout(room.aiTimer);
+    room.aiTimer = null;
+  } else if (!room.aiTimer) {
+    room.aiTimer = setTimeout(() => aiMove(room), justRolled ? ROLL_DELAY_MS : AI_TURN_DELAY_MS);
+  }
+}
+
 function aiMove(room) {
+  room.aiTimer = null;
   const { game } = room;
   if (game.phase !== "playing" || game.winner || currentSeat(game).type !== "ai") return;
 
   if (game.canRoll) {
     rollDice(game);
     broadcast(room);
-    setTimeout(() => aiMove(room), AI_TURN_DELAY_MS);
+    scheduleAi(room, true);
     return;
   }
 
@@ -306,14 +314,14 @@ function aiMove(room) {
     .sort((a, b) => b.score - a.score)[0];
   moveToken(game, null, move.token);
   broadcast(room);
-  setTimeout(() => aiMove(room), AI_TURN_DELAY_MS);
+  scheduleAi(room);
 }
 
 function scoreAiMove(game, playerId, move) {
   let score = move.to;
   if (move.to === HOME_FINISH) score += 100;
   if (move.from === -1) score += 18;
-  if (move.boardIndex !== null && safeSquares.has(move.boardIndex)) score += 8;
+  if (safeSquares.has(move.boardIndex)) return score + 8;
 
   for (const player of players) {
     if (player.id === playerId) continue;
@@ -339,159 +347,129 @@ function startGame(game) {
 }
 
 function broadcast(room) {
-  const message = encodeFrame(JSON.stringify({ type: "state", state: publicState(room.game) }));
-  for (const [clientId, socket] of room.clients.entries()) {
-    if (!writeFrame(room, clientId, socket, message)) {
-      removeClient(room, clientId);
-    }
+  const message = JSON.stringify({ type: "state", state: publicState(room.game) });
+  for (const socket of room.clients.values()) {
+    if (socket.readyState === WebSocket.OPEN) socket.send(message);
   }
 }
 
-function send(socket, payload) {
-  if (!socket || socket.destroyed || !socket.writable) return false;
-  try {
-    socket.write(encodeFrame(JSON.stringify(payload)));
-    return true;
-  } catch {
-    socket.destroy();
-    return false;
+function releaseSeat(room, seat) {
+  const { game } = room;
+  const wasHost = game.hostSessionId === seat.sessionId;
+  room.disconnectTimers.delete(seat.sessionId);
+  addLog(game, `${seat.label} left the room.`);
+  seat.label = players.find((player) => player.id === seat.playerId).name;
+  seat.type = "ai";
+  seat.sessionId = null;
+  seat.disconnected = false;
+  refreshAiSeatColors(game);
+  if (wasHost) {
+    const next = game.seats.find((item) => item.clientId);
+    game.hostSessionId = next?.sessionId || null;
+    if (next) addLog(game, `${next.label} is now the host.`);
   }
+  if (!room.clients.size && !room.disconnectTimers.size) rooms.delete(game.roomCode);
+  broadcast(room);
+  scheduleAi(room);
 }
 
-function writeFrame(room, clientId, socket, frame) {
-  if (!socket || socket.destroyed || !socket.writable) return false;
-  try {
-    socket.write(frame);
-    return true;
-  } catch {
-    socket.destroy();
-    room.clients.delete(clientId);
-    return false;
-  }
-}
-
-function removeClient(room, clientId, announce = true) {
-  const socket = room.clients.get(clientId);
+function removeClient(room, clientId, left) {
   room.clients.delete(clientId);
-  if (socket && !socket.destroyed) socket.destroy();
+  const seat = room.game.seats.find((item) => item.clientId === clientId);
+  if (!seat) return;
+  seat.clientId = null;
+  if (left) return releaseSeat(room, seat);
+  seat.disconnected = true;
+  room.disconnectTimers.set(seat.sessionId, setTimeout(() => releaseSeat(room, seat), RECONNECT_GRACE_MS).unref());
+  addLog(room.game, `${seat.label} disconnected. Holding their seat briefly.`);
+  broadcast(room);
+  scheduleAi(room);
+}
 
-  let hadSeat = false;
-  for (const seat of room.game.seats) {
-    if (seat.clientId === clientId) {
-      hadSeat = true;
-      seat.clientId = null;
-      seat.disconnected = true;
-      if (seat.sessionId) {
-        const sessionId = seat.sessionId;
-        clearTimeout(room.disconnectTimers.get(sessionId));
-        room.disconnectTimers.set(sessionId, setTimeout(() => {
-          if (!seat.clientId && seat.disconnected) {
-            seat.type = "ai";
-            seat.sessionId = null;
-            seat.disconnected = false;
-            seat.label = players.find((player) => player.id === seat.playerId).name;
-            refreshAiSeatColors(room.game);
-            addLog(room.game, "A disconnected player was replaced by AI.");
-            broadcast(room);
-            setTimeout(() => aiMove(room), AI_TURN_DELAY_MS);
-          }
-          room.disconnectTimers.delete(sessionId);
-        }, RECONNECT_GRACE_MS));
-      } else {
-        seat.type = "ai";
-        seat.disconnected = false;
-        seat.label = players.find((player) => player.id === seat.playerId).name;
-        refreshAiSeatColors(room.game);
-      }
-    }
+function joinRoom(code, socket, clientId, message) {
+  const sessionId = String(message.sessionId || "");
+  if (!/^[a-zA-Z0-9-]{8,64}$/.test(sessionId)) throw new Error("Invalid session");
+  let room = rooms.get(code);
+  if (message.host) {
+    if (room) throw new Error("Room code in use. Please try hosting again.");
+    room = { game: createGame(code), clients: new Map(), disconnectTimers: new Map() };
   }
-
-  if (announce && hadSeat) {
-    addLog(room.game, "A player disconnected. Holding their seat briefly.");
+  if (!room) throw new Error("Room not found. Check the code with your host.");
+  const { game } = room;
+  const index = preferredSeatIndex(game, message, sessionId);
+  const seat = game.seats[index];
+  if (!seat) throw new Error("That room is full.");
+  if (seat.sessionId === sessionId) {
+    clearTimeout(room.disconnectTimers.get(sessionId));
+    room.disconnectTimers.delete(sessionId);
+    room.clients.get(seat.clientId)?.close(4001, "Reconnected elsewhere");
+    room.clients.delete(seat.clientId);
+    addLog(game, `${seat.label} reconnected.`);
+  } else {
+    const color = normalizeHexColor(message.color) || seat.color;
+    if (!colorIsAvailable(game, color, index)) throw new Error("That colour is too close to another player.");
+    seat.type = "human";
+    seat.sessionId = sessionId;
+    seat.color = color;
+    seat.label = String(message.name || "").trim().slice(0, 18) || "Player";
+    refreshAiSeatColors(game);
+    addLog(game, `${seat.label} joined the room.`);
   }
-
-  return hadSeat;
+  game.hostSessionId ||= sessionId;
+  seat.clientId = clientId;
+  seat.disconnected = false;
+  room.clients.set(clientId, socket);
+  rooms.set(code, room);
+  broadcast(room);
+  scheduleAi(room);
+  return room;
 }
 
 function handleMessage(room, clientId, message) {
-  const game = room.game;
-  if (message.type === "join") {
-    const sessionId = String(message.sessionId || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
-    const existingSeatIndex = game.seats.findIndex((seat) => seat.clientId === clientId || (sessionId && seat.sessionId === sessionId));
-    const seatIndex = preferredSeatIndex(game, { ...message, clientId }, sessionId);
-    if (seatIndex < 0 || seatIndex >= game.seats.length) {
-      send(room.clients.get(clientId), { type: "error", message: "That room is full." });
-      return;
+  const { game } = room;
+  if (message.type === "roll" || message.type === "move") {
+    if (!isHumanTurn(game, clientId) || game.phase !== "playing") return;
+    if (message.type === "roll") {
+      if (!game.canRoll) return;
+      rollDice(game, clientId);
+    } else {
+      if (game.canRoll || !Number.isInteger(message.token)) return;
+      moveToken(game, clientId, message.token);
     }
-    const seat = game.seats[seatIndex] || game.seats[0];
-    const wasAlreadySeated = existingSeatIndex >= 0;
-    const requestedColor = normalizeHexColor(message.color) || seat.color || defaultColorForSeat(seatIndex);
-    if (!colorIsAvailable(game, requestedColor, seatIndex)) {
-      send(room.clients.get(clientId), { type: "error", message: "That colour is too close to another player." });
-      return;
-    }
-    if (seat.sessionId) {
-      clearTimeout(room.disconnectTimers.get(seat.sessionId));
-      room.disconnectTimers.delete(seat.sessionId);
-    }
-    if (!game.hostSessionId) game.hostSessionId = sessionId;
-    seat.type = "human";
-    seat.clientId = clientId;
-    seat.sessionId = sessionId || seat.sessionId;
-    seat.disconnected = false;
-    seat.label = (message.name || seat.label || "Player").trim().slice(0, 18);
-    seat.color = requestedColor;
-    refreshAiSeatColors(game);
-    if (!wasAlreadySeated) {
-      addLog(game, `${seat.label} joined as ${players[seatIndex].name}.`);
-    }
+  } else {
+    if (!isHostClient(game, clientId)) return;
+    if (message.type === "settings" && game.phase === "lobby") {
+      game.settings.launchAssist = Boolean(message.launchAssist);
+      addLog(game, game.settings.launchAssist ? "Launch assist rule enabled." : "Classic launch rule enabled.");
+    } else if (message.type === "start" && game.phase !== "playing") {
+      startGame(game);
+    } else if (message.type === "reset" && game.phase !== "lobby") {
+      // Keep the same seat objects so pending reconnects still refer to this room.
+      room.game = { ...createGame(game.roomCode), seats: game.seats,
+        hostSessionId: game.hostSessionId, settings: game.settings, log: ["Back in the lobby."] };
+    } else return;
   }
-
-  if (message.type === "setSeat") {
-    const seat = game.seats[message.seat];
-    if (seat && (seat.clientId === clientId || seat.type === "ai")) {
-      const wantsHuman = message.seatType === "human";
-      const nextColor = wantsHuman ? normalizeHexColor(message.color) || seat.color : defaultColorForSeat(message.seat);
-      if (wantsHuman && !colorIsAvailable(game, nextColor, message.seat)) {
-        send(room.clients.get(clientId), { type: "error", message: "That colour is too close to another player." });
-        return;
-      }
-      seat.type = wantsHuman ? "human" : "ai";
-      seat.clientId = wantsHuman ? clientId : null;
-      seat.sessionId = wantsHuman ? String(message.sessionId || seat.sessionId || "").slice(0, 64) : null;
-      seat.disconnected = false;
-      seat.color = nextColor;
-      seat.label = wantsHuman ? (message.name || seat.label).trim().slice(0, 18) : players[message.seat].name;
-      refreshAiSeatColors(game);
-      addLog(game, `${players[message.seat].name} is now ${wantsHuman ? "a human seat" : "AI controlled"}.`);
-    }
-  }
-
-  if (message.type === "settings" && game.phase === "lobby" && isHostClient(game, clientId)) {
-    game.settings = {
-      ...game.settings,
-      launchAssist: Boolean(message.launchAssist)
-    };
-    addLog(game, game.settings.launchAssist ? "Launch assist rule enabled." : "Classic launch rule enabled.");
-  }
-
-  if (message.type === "start") startGame(game);
-  if (message.type === "roll") rollDice(game, clientId);
-  if (message.type === "move") moveToken(game, clientId, message.token);
-  if (message.type === "reset") room.game = createGame(game.roomCode);
-
-  const activeRoom = room;
-  broadcast(activeRoom);
-  setTimeout(() => aiMove(activeRoom), AI_TURN_DELAY_MS);
+  broadcast(room);
+  scheduleAi(room, message.type === "roll");
 }
 
 function serveFile(request, response) {
-  const urlPath = decodeURIComponent(new URL(request.url, `http://${request.headers.host}`).pathname);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+  } catch {
+    response.writeHead(400);
+    response.end("Invalid request");
+    return;
+  }
   if (urlPath.startsWith("/api/room/")) {
-    const roomCode = urlPath.split("/").pop();
-    const room = roomFor(roomCode);
-    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify(publicState(room.game)));
+    const room = rooms.get(urlPath.split("/").pop().toUpperCase());
+    response.writeHead(room ? 200 : 404, {
+      "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"
+    });
+    response.end(JSON.stringify(room ? {
+      seats: room.game.seats.map(({ type, color }) => ({ type, color }))
+    } : {}));
     return;
   }
 
@@ -515,107 +493,30 @@ function serveFile(request, response) {
   });
 }
 
-function encodeFrame(message) {
-  const payload = Buffer.from(message);
-  if (payload.length < 126) return Buffer.concat([Buffer.from([0x81, payload.length]), payload]);
-  if (payload.length < 65536) {
-    const header = Buffer.alloc(4);
-    header[0] = 0x81;
-    header[1] = 126;
-    header.writeUInt16BE(payload.length, 2);
-    return Buffer.concat([header, payload]);
-  }
-  throw new Error("Message too large");
-}
-
-function decodeFrames(buffer) {
-  const messages = [];
-  let offset = 0;
-
-  while (offset + 2 <= buffer.length) {
-    const lengthByte = buffer[offset + 1];
-    let length = lengthByte & 0x7f;
-    let cursor = offset + 2;
-
-    if (length === 126) {
-      if (cursor + 2 > buffer.length) break;
-      length = buffer.readUInt16BE(cursor);
-      cursor += 2;
-    }
-
-    const masked = Boolean(lengthByte & 0x80);
-    const mask = masked ? buffer.subarray(cursor, cursor + 4) : null;
-    cursor += masked ? 4 : 0;
-    if (cursor + length > buffer.length) break;
-
-    const payload = buffer.subarray(cursor, cursor + length);
-    const decoded = Buffer.alloc(length);
-    for (let index = 0; index < length; index += 1) {
-      decoded[index] = masked ? payload[index] ^ mask[index % 4] : payload[index];
-    }
-    messages.push(decoded.toString("utf8"));
-    offset = cursor + length;
-  }
-
-  return messages;
-}
-
 const server = http.createServer(serveFile);
+const sockets = new WebSocketServer({ server, maxPayload: 4096 });
 
-server.on("upgrade", (request, socket) => {
-  socket.on("error", () => {
-    if (!socket.destroyed) socket.destroy();
-  });
-
-  if (request.headers.upgrade !== "websocket") {
-    socket.destroy();
-    return;
-  }
-
-  const accept = crypto
-    .createHash("sha1")
-    .update(`${request.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-    .digest("base64");
-
-  try {
-    socket.write([
-      "HTTP/1.1 101 Switching Protocols",
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      `Sec-WebSocket-Accept: ${accept}`,
-      "",
-      ""
-    ].join("\r\n"));
-  } catch {
-    socket.destroy();
-    return;
-  }
-
-  const roomCode = new URL(request.url, `http://${request.headers.host}`).searchParams.get("room");
-  const room = roomFor(roomCode);
+sockets.on("connection", (socket, request) => {
+  const code = new URL(request.url, "http://localhost").searchParams.get("room")?.toUpperCase();
   const clientId = crypto.randomUUID();
-  room.clients.set(clientId, socket);
-  socket.on("error", () => {
-    const hadSeat = removeClient(room, clientId);
-    if (hadSeat) broadcast(room);
+  let room;
+  socket.on("error", () => socket.terminate());
+  socket.on("close", (closeCode) => {
+    if (room) removeClient(room, clientId, closeCode === 4000);
   });
-  send(socket, { type: "hello", clientId, state: publicState(room.game) });
-
-  socket.on("data", (data) => {
-    for (const frame of decodeFrames(data)) {
-      try {
-        handleMessage(room, clientId, JSON.parse(frame));
-      } catch (error) {
-        send(socket, { type: "error", message: "That move could not be handled." });
+  socket.send(JSON.stringify({ type: "hello", clientId }));
+  socket.on("message", (data) => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      const message = JSON.parse(data.toString());
+      if (!room) {
+        if (message.type !== "join" || !code || !/^[A-Z0-9]{1,8}$/.test(code)) throw new Error("Invalid room code.");
+        room = joinRoom(code, socket, clientId, message);
+      } else {
+        handleMessage(room, clientId, message);
       }
-    }
-  });
-
-  socket.on("close", () => {
-    const hadSeat = removeClient(room, clientId);
-    if (hadSeat) {
-      broadcast(room);
-      setTimeout(() => aiMove(room), AI_TURN_DELAY_MS);
+    } catch (error) {
+      socket.send(JSON.stringify({ type: "error", message: error instanceof SyntaxError ? "Invalid message." : error.message }));
     }
   });
 });

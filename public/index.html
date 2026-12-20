@@ -67,7 +67,6 @@
           <div>
             <p class="eyebrow">Live room</p>
             <h1>Ludo</h1>
-            <p class="subtitle">Online rooms with AI players ready to fill every empty seat.</p>
           </div>
           <div class="room-form">
             <div class="identity-pill">
@@ -112,7 +111,7 @@
           <section class="board-stage" aria-label="Ludo board">
             <div id="board" class="board"></div>
             <div class="turn-card">
-              <div>
+              <div aria-live="polite" aria-atomic="true">
                 <p class="eyebrow">Turn</p>
                 <h2 id="turnLabel">Waiting</h2>
                 <p id="turnHint" class="turn-hint">Join a room to begin.</p>
